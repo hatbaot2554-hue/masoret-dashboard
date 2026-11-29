@@ -1,11 +1,11 @@
 import { NextResponse } from 'next/server';
 import crypto from 'crypto';
+import { sharedRateLimit } from '../../lib/sharedRateLimit';
 import { createDbPool } from '../../lib/db';
 import {
   clientIp,
   genericServerError,
   getDashboardAuthSecret,
-  rateLimit,
   safeEqual,
   signDashboardPayload,
 } from '../../lib/security';
@@ -45,7 +45,7 @@ function strongPassword(password: string): boolean {
 }
 
 function generateCode(): string {
-  return Math.floor(100000 + Math.random() * 900000).toString();
+  return crypto.randomInt(100000, 1000000).toString();
 }
 
 function base64UrlJson(value: unknown): string {
@@ -126,10 +126,15 @@ export async function POST(request: Request) {
     const body = await request.json();
     const { action } = body;
     const ip = clientIp(request);
+    const account = String(body.username || body.email || '').trim().toLowerCase();
+    if (!await sharedRateLimit(`admin-auth-ip:${ip}`, 30, 900000) ||
+        !await sharedRateLimit(`admin-auth-account:${account}`, 12, 900000)) {
+      return NextResponse.json({ success: false, error: 'יותר מדי ניסיונות. נסה שוב בעוד כמה דקות.' }, { status: 429 });
+    }
 
     if (action === 'login') {
       const { username, password } = body;
-      if (!rateLimit(`login:${ip}:${String(username || '').toLowerCase()}`, 6, 10 * 60 * 1000)) {
+      if (!await sharedRateLimit(`login:${ip}:${String(username || '').toLowerCase()}`, 6, 10 * 60 * 1000)) {
         return NextResponse.json({ success: false, error: 'יותר מדי ניסיונות. נסה שוב בעוד כמה דקות.' }, { status: 429 });
       }
       if (!username || !password) {
@@ -177,7 +182,7 @@ export async function POST(request: Request) {
       if (!email) {
         return NextResponse.json({ success: false, error: 'יש להזין מייל' }, { status: 400 });
       }
-      if (!rateLimit(`forgot:${ip}:${String(email).toLowerCase()}`, 5, 15 * 60 * 1000)) {
+      if (!await sharedRateLimit(`forgot:${String(email).trim().toLowerCase()}`, 5, 15 * 60 * 1000)) {
         return NextResponse.json({ success: true, message: 'אם המייל רשום במערכת, יישלח אליו קוד איפוס.' });
       }
 
@@ -212,6 +217,7 @@ export async function POST(request: Request) {
 
     if (action === 'forgot_password_verify') {
       const { email, code, newPassword } = body;
+      if (!await sharedRateLimit(`reset-verify:${String(email || '').trim().toLowerCase()}`, 5, 900000)) return NextResponse.json({ error: 'יותר מדי ניסיונות אימות' }, { status: 429 });
       if (!email || !code || !newPassword) {
         return NextResponse.json({ success: false, error: 'חסרים פרטים' }, { status: 400 });
       }
@@ -243,7 +249,7 @@ export async function POST(request: Request) {
       if (!email) {
         return NextResponse.json({ success: false, error: 'יש להזין מייל' }, { status: 400 });
       }
-      if (!rateLimit(`username:${ip}:${String(email).toLowerCase()}`, 5, 15 * 60 * 1000)) {
+      if (!await sharedRateLimit(`username:${String(email).trim().toLowerCase()}`, 5, 15 * 60 * 1000)) {
         return NextResponse.json({ success: true, message: 'אם המייל רשום במערכת, שם המשתמש יישלח אליו.' });
       }
 

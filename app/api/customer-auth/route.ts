@@ -2,14 +2,15 @@ import { NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { createDbPool } from '../../lib/db';
 import { sendSystemEmail } from '../../lib/email';
-import { signDashboardPayload, rateLimit, clientIp, genericServerError } from '../../lib/security';
+import { signDashboardPayload, clientIp, genericServerError } from '../../lib/security';
+import { sharedRateLimit } from '../../lib/sharedRateLimit';
 const pool = createDbPool();
 export async function POST(request: Request) {
   try {
     const { identifier, code } = await request.json();
     const email = String(identifier || '').trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return NextResponse.json({ error: 'יש להזין מייל תקין' }, { status: 400 });
-    if (!rateLimit(`customer-auth:${clientIp(request)}`, 10, 600000)) return NextResponse.json({ error: 'נסה שוב מאוחר יותר' }, { status: 429 });
+    if (!await sharedRateLimit(`customer-auth:${clientIp(request)}`, 60, 600000) || !await sharedRateLimit(`customer-auth-email:${email}`, 10, 600000)) return NextResponse.json({ error: 'נסה שוב מאוחר יותר' }, { status: 429 });
     await pool.query('CREATE TABLE IF NOT EXISTS customer_login_codes (email TEXT PRIMARY KEY, digest TEXT NOT NULL, expires TIMESTAMPTZ NOT NULL, attempts INTEGER NOT NULL DEFAULT 0)');
     if (!code) {
       const otp = String(crypto.randomInt(100000, 1000000));
