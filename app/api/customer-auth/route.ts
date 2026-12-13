@@ -21,7 +21,11 @@ async function phoneOwnsOrder(phone: string, order: string): Promise<boolean> {
   const result = await pool.query(
     `SELECT 1 FROM orders
      WHERE regexp_replace(COALESCE(customer_phone, ''), '\\D', '', 'g') = $1
-       AND (order_number::text = $2 OR regexp_replace(COALESCE(external_order_id, ''), '\\s', '', 'g') = $2)
+       AND (
+         order_number::text = $2
+         OR regexp_replace(COALESCE(external_order_id, ''), '\\s', '', 'g') = $2
+         OR regexp_replace(id::text, '\\D', '', 'g') = $2
+       )
      LIMIT 1`,
     [phone, cleanOrder]
   );
