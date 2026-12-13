@@ -20,10 +20,9 @@ type OrderRow = {
 };
 
 function automationSecret(): string {
-  return process.env.AUTOMATION_API_SECRET ||
-    process.env.DASHBOARD_AUTH_SECRET ||
-    process.env.DATABASE_URL ||
-    '';
+  const secret = process.env.AUTOMATION_API_SECRET?.trim() ||
+    process.env.DASHBOARD_AUTH_SECRET?.trim();
+  return secret || '';
 }
 
 function isAutomationRequest(request: Request): boolean {
