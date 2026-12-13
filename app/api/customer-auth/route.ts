@@ -5,11 +5,52 @@ import { sendSystemEmail } from '../../lib/email';
 import { signDashboardPayload, clientIp, genericServerError } from '../../lib/security';
 import { sharedRateLimit } from '../../lib/sharedRateLimit';
 const pool = createDbPool();
+
+function digitsOnly(value: unknown): string {
+  return String(value || '').replace(/\D/g, '');
+}
+
+async function ensurePhoneLookupColumns() {
+  await pool.query('ALTER TABLE orders ADD COLUMN IF NOT EXISTS order_number INTEGER');
+}
+
+async function phoneOwnsOrder(phone: string, order: string): Promise<boolean> {
+  await ensurePhoneLookupColumns();
+  const cleanOrder = String(order || '').trim().replace(/\s/g, '');
+  if (!cleanOrder) return false;
+  const result = await pool.query(
+    `SELECT 1 FROM orders
+     WHERE regexp_replace(COALESCE(customer_phone, ''), '\\D', '', 'g') = $1
+       AND (order_number::text = $2 OR regexp_replace(COALESCE(external_order_id, ''), '\\s', '', 'g') = $2)
+     LIMIT 1`,
+    [phone, cleanOrder]
+  );
+  return result.rowCount > 0;
+}
+
 export async function POST(request: Request) {
   try {
-    const { identifier, code } = await request.json();
-    const email = String(identifier || '').trim().toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return NextResponse.json({ error: 'יש להזין מייל תקין' }, { status: 400 });
+    const { identifier, code, order } = await request.json();
+    const raw = String(identifier || '').trim();
+    const phone = digitsOnly(raw);
+    const isPhone = !raw.includes('@') && phone.length >= 9;
+
+    // כניסה עם טלפון: מספר טלפון + מספר הזמנה של אותו טלפון. אין צורך במייל.
+    if (isPhone) {
+      if (!await sharedRateLimit(`customer-auth-phone:${clientIp(request)}`, 30, 600000) || !await sharedRateLimit(`customer-auth-phone:${phone}`, 10, 600000)) {
+        return NextResponse.json({ error: 'נסה שוב מאוחר יותר' }, { status: 429 });
+      }
+      if (!String(order || '').trim()) {
+        return NextResponse.json({ error: 'יש להזין מספר הזמנה' }, { status: 400 });
+      }
+      const owns = await phoneOwnsOrder(phone, String(order || ''));
+      if (!owns) return NextResponse.json({ error: 'לא נמצאה הזמנה למספר הטלפון הזה' }, { status: 404 });
+      const payload = Buffer.from(JSON.stringify({ purpose: 'customer', identifier: phone, exp: Date.now() + 86400000 })).toString('base64url');
+      return NextResponse.json({ token: `${payload}.${signDashboardPayload(payload)}` });
+    }
+
+    const email = raw.toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return NextResponse.json({ error: 'יש להזין מייל או מספר טלפון תקין' }, { status: 400 });
     if (!await sharedRateLimit(`customer-auth:${clientIp(request)}`, 60, 600000) || !await sharedRateLimit(`customer-auth-email:${email}`, 10, 600000)) return NextResponse.json({ error: 'נסה שוב מאוחר יותר' }, { status: 429 });
     await pool.query('CREATE TABLE IF NOT EXISTS customer_login_codes (email TEXT PRIMARY KEY, digest TEXT NOT NULL, expires TIMESTAMPTZ NOT NULL, attempts INTEGER NOT NULL DEFAULT 0)');
     if (!code) {
