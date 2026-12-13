@@ -29,7 +29,7 @@ async function phoneOwnsOrder(phone: string, order: string): Promise<boolean> {
      LIMIT 1`,
     [phone, cleanOrder]
   );
-  return result.rowCount > 0;
+  return (result.rowCount || 0) > 0;
 }
 
 export async function POST(request: Request) {
