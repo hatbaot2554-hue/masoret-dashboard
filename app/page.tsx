@@ -256,7 +256,7 @@ function dashboardAuthHeaders(): HeadersInit {
 
 function formatOrderId(id: string) {
   const numeric = String(id || '').replace(/\D/g, '');
-  return numeric.slice(-5).padStart(5, '0');
+  return numeric;
 }
 
 function formatMoney(value: number | string | undefined) {
