@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import { NextResponse } from 'next/server';
+import { createDbPool } from './db';
 
 export function safeEqual(left: string, right: string): boolean {
   const leftBuffer = Buffer.from(left || '');
@@ -12,7 +13,7 @@ export function getDashboardAuthSecret(): string {
   const secret = process.env.DASHBOARD_AUTH_SECRET?.trim();
   if (secret) return secret;
   if (process.env.NODE_ENV !== 'production') {
-    return process.env.DATABASE_URL || 'development-dashboard-secret';
+    return 'development-dashboard-secret';
   }
   throw new Error('DASHBOARD_AUTH_SECRET is not configured');
 }
@@ -21,21 +22,62 @@ export function signDashboardPayload(value: string): string {
   return crypto.createHmac('sha256', getDashboardAuthSecret()).update(value).digest('base64url');
 }
 
-export function isDashboardRequest(request: Request): boolean {
+export type DashboardPayload = {
+  id?: number;
+  username?: string;
+  role?: string;
+  exp?: number;
+  purpose?: string;
+};
+
+export function readDashboardPayload(request: Request): DashboardPayload | null {
   const header = request.headers.get('authorization') || '';
   const token = header.startsWith('Bearer ') ? header.slice(7) : '';
   const [payload, signature] = token.split('.');
-  if (!payload || !signature) return false;
-
-  const expected = signDashboardPayload(payload);
-  if (!safeEqual(signature, expected)) return false;
+  if (!payload || !signature) return null;
+  if (!safeEqual(signature, signDashboardPayload(payload))) return null;
 
   try {
-    const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as { exp?: number; purpose?: string };
-    return data.purpose !== 'customer' && typeof data.exp === 'number' && data.exp > Date.now();
+    const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as DashboardPayload;
+    if (data.purpose === 'customer') return null;
+    if (typeof data.exp !== 'number' || data.exp <= Date.now()) return null;
+    return data;
   } catch {
-    return false;
+    return null;
   }
+}
+
+const activeUsers = new Map<number, { active: boolean; until: number }>();
+const refreshing = new Set<number>();
+const ACTIVE_TTL_MS = 60_000;
+
+function refreshActiveUser(id: number) {
+  if (refreshing.has(id)) return;
+  refreshing.add(id);
+  createDbPool()
+    .query<{ is_active: boolean | null }>('SELECT is_active FROM users WHERE id = $1', [id])
+    .then((result) => {
+      activeUsers.set(id, { active: result.rows[0]?.is_active === true, until: Date.now() + ACTIVE_TTL_MS });
+    })
+    .catch(() => {
+      const previous = activeUsers.get(id)?.active ?? true;
+      activeUsers.set(id, { active: previous, until: Date.now() + ACTIVE_TTL_MS });
+    })
+    .finally(() => {
+      refreshing.delete(id);
+    });
+}
+
+export function isActiveDashboardUser(payload: DashboardPayload | null): boolean {
+  if (!payload || typeof payload.id !== 'number') return false;
+  const entry = activeUsers.get(payload.id);
+  if (entry && entry.until > Date.now()) return entry.active;
+  refreshActiveUser(payload.id);
+  return entry ? entry.active : true;
+}
+
+export function isDashboardRequest(request: Request): boolean {
+  return isActiveDashboardUser(readDashboardPayload(request));
 }
 
 export function genericServerError(error: unknown) {
