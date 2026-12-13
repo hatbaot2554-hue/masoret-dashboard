@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import crypto from "crypto";
 import { createDbPool } from "../../lib/db";
 import { createApprovalRequest } from "../../lib/approvalRequests";
+import { isActiveDashboardUser } from "../../lib/security";
 
 type CheckStatus = "ok" | "missing" | "warning" | "error" | "unknown";
 
@@ -69,7 +70,7 @@ function isDashboardRequest(request: Request): boolean {
     if (!safeCompare(signature, sign(payloadPart))) return false;
 
     const payload = JSON.parse(Buffer.from(payloadPart, "base64url").toString("utf8"));
-    return canViewSystemHealth(payload);
+    return canViewSystemHealth(payload) && isActiveDashboardUser(payload);
   } catch {
     return false;
   }
