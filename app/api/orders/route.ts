@@ -296,7 +296,13 @@ export async function POST(request: Request) {
     total_price = Number(total_price) + shippingPrice
     profit = total_price - Number(cost_price || 0)
 
-    const nextNumber = await client.query("SELECT nextval('order_number_seq') AS value")
+    // רצף בלי חורים: נועלים את המספר הבא, מחשבים אותו מטבלת ההזמנות ומכניסים באותה טרנזקציה.
+    // אם ההכנסה נכשלת, המספר לא נשרף והבא בתור יקבל אותו.
+    await client.query("SELECT pg_advisory_xact_lock(hashtextextended('order-number', 0))")
+    const nextNumber = await client.query(
+      "SELECT GREATEST(COALESCE(MAX(order_number), 9999) + 1, 10000) AS value FROM orders"
+    )
+    const orderNumber = Number(nextNumber.rows[0]?.value || 10000)
     const result = await client.query(
       `INSERT INTO orders (
         customer_name, customer_phone, customer_email, customer_address,
@@ -308,10 +314,15 @@ export async function POST(request: Request) {
         JSON.stringify(items), total_price, cost_price || 0, profit || 0,
         payment_method, notes, source || 'direct', utm_source || '',
         false, 'pending', couponCode || null, couponDiscount, requestKey, requestHash,
-        Number(nextNumber.rows[0]?.value || 0) || null
+        orderNumber
       ]
     )
     await client.query('COMMIT')
+    // משאירים את רצף Postgres מסונכרן כדי שלא יוחזר מספר שכבר בשימוש.
+    await pool.query(
+      "SELECT setval('order_number_seq', GREATEST($1::int, (SELECT last_value FROM order_number_seq)))",
+      [orderNumber]
+    ).catch(() => {})
     return NextResponse.json(result.rows[0])
     } catch (error) {
       await client.query('ROLLBACK')
