@@ -65,6 +65,7 @@ type Order = {
   utm_source: string;
   items: OrderItem[] | string;
   external_order_id?: string;
+  order_number?: number | null;
   checkout_url?: string;
   auto_submitted?: boolean;
   admin_notes?: AdminNote[] | string;
@@ -257,6 +258,12 @@ function dashboardAuthHeaders(): HeadersInit {
 function formatOrderId(id: string) {
   const numeric = String(id || '').replace(/\D/g, '');
   return numeric;
+}
+
+// מספר ההזמנה ללקוח: 5 ספרות (10000-99999), ואז 6 ספרות.
+function displayOrderId(order: { id: string; order_number?: number | null }) {
+  const value = Number(order?.order_number || 0);
+  return value > 0 ? String(value) : formatOrderId(order?.id);
 }
 
 function formatMoney(value: number | string | undefined) {
@@ -1521,15 +1528,15 @@ export default function Dashboard() {
           order.customer_email,
           order.customer_phone,
           order.customer_address,
-          formatOrderId(order.id),
+          displayOrderId(order),
           order.external_order_id,
           items.map((i) => i.name).join(' '),
         ].join(' '),
-        order: `${formatOrderId(order.id)} ${order.external_order_id || ''}`,
+        order: `${displayOrderId(order)} ${order.external_order_id || ''}`,
         name: order.customer_email || '',
         customer: `${order.customer_name || ''} ${order.customer_phone || ''}`,
         products: items.map((i) => i.name).join(' '),
-        orderNumber: formatOrderId(order.id),
+        orderNumber: displayOrderId(order),
       };
       const searchOk = !q || (values[searchField] || values.all).toLowerCase().includes(q);
       const statusOk = filterStatus === 'all' || order.status === filterStatus;
@@ -1683,7 +1690,7 @@ export default function Dashboard() {
                       <td>{order.customer_name}</td>
                       <td>{order.customer_email}</td>
                       <td>{order.customer_phone}</td>
-                      <td>#{formatOrderId(order.id)}</td>
+                      <td>#{displayOrderId(order)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -2124,7 +2131,7 @@ export default function Dashboard() {
                               <tr key={order.id}>
                                 <td>
                                   <button className="order-link" type="button" onClick={() => setSelected(order)}>
-                                    #{formatOrderId(order.id)}
+                                    #{displayOrderId(order)}
                                   </button>
                                 </td>
                                 <td>{order.customer_name || 'לקוח'}<small>{order.customer_phone || order.customer_email}</small></td>
@@ -2248,7 +2255,7 @@ export default function Dashboard() {
           <div className="order-edit-grid">
             <section className="wp-panel order-main-panel">
               <div className="panel-title">
-                פרטי הזמנה #{formatOrderId(selected.id)}
+                פרטי הזמנה #{displayOrderId(selected)}
                 <span>נוצרה בתאריך {dateHe(selected.created_at)} בשעה {timeHe(selected.created_at)}</span>
               </div>
 
@@ -2637,7 +2644,7 @@ export default function Dashboard() {
                     </td>
                     <td>
                       <button className="order-link" type="button" onClick={() => setSelected(order)}>
-                        #{formatOrderId(order.id)} {order.customer_name || 'לקוח'}
+                        #{displayOrderId(order)} {order.customer_name || 'לקוח'}
                       </button>
                       {isAiSafeOrder(order) && <span className="ai-order-badge">הזמנת AI זמנית</span>}
                       <small>{items.slice(0, 2).map((item) => item.name).join(', ')}</small>
