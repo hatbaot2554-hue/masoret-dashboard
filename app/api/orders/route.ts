@@ -14,6 +14,18 @@ function publicOrderId(id: unknown): string {
   return String(id || '').replace(/\D/g, '');
 }
 
+// מספר ההזמנה שהלקוח רואה: 10000-99999 (5 ספרות), ואז 100000 ומעלה (6 ספרות).
+function orderNumberFor(row: Record<string, unknown>): string {
+  const value = Number(row.order_number || 0);
+  return value > 0 ? String(value) : publicOrderId(row.id);
+}
+
+function matchesOrderNumber(row: Record<string, unknown>, wanted: string): boolean {
+  const clean = wanted.replace(/\s/g, '');
+  return orderNumberFor(row) === clean || publicOrderId(row.id) === clean ||
+    String(row.external_order_id || '').replace(/\s/g, '') === clean;
+}
+
 const statusLabels: Record<string, string> = {
   pending: 'הזמנה בתהליך',
   needs_care: 'הזמנה בתהליך',
@@ -43,7 +55,8 @@ function publicOrder(row: Record<string, unknown>) {
       name: item.name, quantity: item.quantity, price: item.price, image: item.image,
       sourceProductId: item.sourceProductId, variationId: item.variationId,
     })),
-    our_order_id: publicOrderId(row.id),
+    order_number: Number(row.order_number || 0) || null,
+    our_order_id: orderNumberFor(row),
     date: new Date(String(row.created_at)).toLocaleDateString('he-IL'),
     status_he: statusLabels[status] || 'הזמנה בתהליך',
     customer_status: statusLabels[status] || 'הזמנה בתהליך',
@@ -102,6 +115,9 @@ async function ensureOrdersTable() {
     ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT NOW()
   `)
   await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS idempotency_key TEXT, ADD COLUMN IF NOT EXISTS request_hash TEXT`)
+  await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS order_number INTEGER`)
+  await pool.query(`CREATE SEQUENCE IF NOT EXISTS order_number_seq START WITH 10000`)
+  await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS orders_order_number_unique ON orders(order_number)`)
   await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS orders_idempotency_key_unique ON orders(idempotency_key)`)
 }
 
@@ -127,11 +143,7 @@ export async function GET(request: Request) {
         `SELECT * FROM orders WHERE regexp_replace(COALESCE(customer_phone, ''), '\D', '', 'g') = $1 ORDER BY created_at DESC LIMIT 50`,
         [digits]
       )
-      const wantedOrder = orderNumber.replace(/\s/g, '')
-      const phoneOrder = phoneRows.rows.find(row =>
-        publicOrderId(row.id) === wantedOrder ||
-        String(row.external_order_id || '').replace(/\s/g, '') === wantedOrder
-      )
+      const phoneOrder = phoneRows.rows.find(row => matchesOrderNumber(row, orderNumber))
       if (!phoneOrder) {
         return NextResponse.json({ error: 'הזמנה לא נמצאה' }, { status: 404 })
       }
@@ -145,10 +157,7 @@ export async function GET(request: Request) {
         [email]
       )
       const normalizedOrderNumber = orderNumber.replace(/\s/g, '')
-      const order = result.rows.find(row =>
-        publicOrderId(row.id) === normalizedOrderNumber ||
-        String(row.external_order_id || '').replace(/\s/g, '') === normalizedOrderNumber
-      )
+      const order = result.rows.find(row => matchesOrderNumber(row, normalizedOrderNumber))
       if (!order) {
         return NextResponse.json({ error: 'הזמנה לא נמצאה' }, { status: 404 })
       }
@@ -287,17 +296,19 @@ export async function POST(request: Request) {
     total_price = Number(total_price) + shippingPrice
     profit = total_price - Number(cost_price || 0)
 
+    const nextNumber = await client.query("SELECT nextval('order_number_seq') AS value")
     const result = await client.query(
       `INSERT INTO orders (
         customer_name, customer_phone, customer_email, customer_address,
         items, total_price, cost_price, profit, payment_method,
-        notes, source, utm_source, auto_submitted, status, coupon_code, coupon_discount, idempotency_key, request_hash
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING *`,
+        notes, source, utm_source, auto_submitted, status, coupon_code, coupon_discount, idempotency_key, request_hash, order_number
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING *`,
       [
         customer_name, customer_phone, customer_email, customer_address,
         JSON.stringify(items), total_price, cost_price || 0, profit || 0,
         payment_method, notes, source || 'direct', utm_source || '',
-        false, 'pending', couponCode || null, couponDiscount, requestKey, requestHash
+        false, 'pending', couponCode || null, couponDiscount, requestKey, requestHash,
+        Number(nextNumber.rows[0]?.value || 0) || null
       ]
     )
     await client.query('COMMIT')
