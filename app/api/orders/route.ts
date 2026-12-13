@@ -10,7 +10,8 @@ import { ensureOrderEmailColumns, sendExternalOrderReadyEmail } from '../../lib/
 const pool = createDbPool();
 
 function publicOrderId(id: unknown): string {
-  return String(id || '').replace(/\D/g, '').slice(-5).padStart(5, '0');
+  // Use the full database id so order numbers are long and unique.
+  return String(id || '').replace(/\D/g, '');
 }
 
 const statusLabels: Record<string, string> = {
@@ -112,6 +113,30 @@ export async function GET(request: Request) {
     const orderNumber = searchParams.get('order')?.trim()
     const email = searchParams.get('email')?.trim().toLowerCase()
     const account = searchParams.get('account')?.trim()
+    const contact = searchParams.get('contact')?.trim() || ''
+
+    if (orderNumber && contact && !contact.includes('@')) {
+      if (!await sharedRateLimit(`track-phone:${clientIp(request)}`, 10, 10 * 60 * 1000)) {
+        return NextResponse.json({ error: 'יותר מדי בקשות. נסה שוב בעוד כמה דקות.' }, { status: 429 })
+      }
+      const digits = contact.replace(/\D/g, '')
+      if (!digits) {
+        return NextResponse.json({ error: 'מספר טלפון לא תקין' }, { status: 400 })
+      }
+      const phoneRows = await pool.query(
+        `SELECT * FROM orders WHERE regexp_replace(COALESCE(customer_phone, ''), '\D', '', 'g') = $1 ORDER BY created_at DESC LIMIT 50`,
+        [digits]
+      )
+      const wantedOrder = orderNumber.replace(/\s/g, '')
+      const phoneOrder = phoneRows.rows.find(row =>
+        publicOrderId(row.id) === wantedOrder ||
+        String(row.external_order_id || '').replace(/\s/g, '') === wantedOrder
+      )
+      if (!phoneOrder) {
+        return NextResponse.json({ error: 'הזמנה לא נמצאה' }, { status: 404 })
+      }
+      return NextResponse.json({ order: publicOrder(phoneOrder) })
+    }
 
     if (orderNumber && email) {
       if (!customerSession(request, email) && !isDashboardRequest(request)) return NextResponse.json({ error: 'יש להתחבר לחשבון באמצעות קוד האימות לפני צפייה בהזמנה.' }, { status: 401 });
