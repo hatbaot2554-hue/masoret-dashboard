@@ -268,7 +268,7 @@ export async function POST(request: Request) {
     if (existing.rows.length) {
       await client.query('COMMIT')
       if (existing.rows[0].request_hash !== requestHash) return NextResponse.json({ error: 'הבקשה השתנתה. יש לרענן ולשלוח מחדש.' }, { status: 409 })
-      return NextResponse.json(existing.rows[0])
+      return NextResponse.json(publicOrder(existing.rows[0]))
     }
     let couponDiscount = 0
     if (couponCode) {
@@ -323,7 +323,7 @@ export async function POST(request: Request) {
       "SELECT setval('order_number_seq', GREATEST($1::int, (SELECT last_value FROM order_number_seq)))",
       [orderNumber]
     ).catch(() => {})
-    return NextResponse.json(result.rows[0])
+    return NextResponse.json(publicOrder(result.rows[0]))
     } catch (error) {
       await client.query('ROLLBACK')
       throw error
