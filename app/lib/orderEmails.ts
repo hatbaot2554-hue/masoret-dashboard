@@ -20,27 +20,13 @@ function escapeHtml(value: unknown): string {
     .replace(/"/g, "&quot;");
 }
 
-let columnsReady: Promise<void> | null = null;
-
-export async function ensureOrderEmailColumns(pool: Pool) {
-  // בודקים את העמודות פעם אחת לתהליך, לא בכל בקשת מייל.
-  if (!columnsReady) {
-    columnsReady = pool
-      .query(`
-        ALTER TABLE orders
-        ADD COLUMN IF NOT EXISTS external_order_email_sent_at TIMESTAMPTZ
-      `)
-      .then(() => undefined)
-      .catch((error) => {
-        columnsReady = null;
-        throw error;
-      });
-  }
-  await columnsReady;
+// הסכימה מנוהלת על ידי מיגרציות (dash/db/migrations). אין יצירת עמודות בזמן ריצה.
+export async function ensureOrderEmailColumns() {
+  return;
 }
 
 export async function sendExternalOrderReadyEmail(pool: Pool, order: OrderEmailRow) {
-  await ensureOrderEmailColumns(pool);
+  await ensureOrderEmailColumns();
 
   const externalOrderId = String(order.external_order_id || "").trim();
   const email = String(order.customer_email || "").trim().toLowerCase();
