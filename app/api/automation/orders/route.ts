@@ -152,16 +152,6 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'לא מורשה' }, { status: 401 });
     }
 
-    await pool.query(`
-      ALTER TABLE orders
-      ADD COLUMN IF NOT EXISTS auto_submitted BOOLEAN DEFAULT FALSE,
-      ADD COLUMN IF NOT EXISTS checkout_url TEXT,
-      ADD COLUMN IF NOT EXISTS external_order_id TEXT,
-      ADD COLUMN IF NOT EXISTS external_order_email_sent_at TIMESTAMPTZ,
-      ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'pending',
-      ADD COLUMN IF NOT EXISTS admin_notes JSONB DEFAULT '[]'::jsonb
-    `).catch(() => {});
-
     const { searchParams } = new URL(request.url);
     const limit = Math.min(Math.max(Number(searchParams.get('limit') || 10), 1), 50);
 
@@ -182,16 +172,6 @@ export async function POST(request: Request) {
     if (!isAutomationRequest(request)) {
       return NextResponse.json({ error: 'לא מורשה' }, { status: 401 });
     }
-
-    await pool.query(`
-      ALTER TABLE orders
-      ADD COLUMN IF NOT EXISTS auto_submitted BOOLEAN DEFAULT FALSE,
-      ADD COLUMN IF NOT EXISTS checkout_url TEXT,
-      ADD COLUMN IF NOT EXISTS external_order_id TEXT,
-      ADD COLUMN IF NOT EXISTS external_order_email_sent_at TIMESTAMPTZ,
-      ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'pending',
-      ADD COLUMN IF NOT EXISTS admin_notes JSONB DEFAULT '[]'::jsonb
-    `).catch(() => {});
 
     const body = await request.json().catch(() => ({})) as { limit?: number };
     const limit = Math.min(Math.max(Number(body.limit || 10), 1), 25);
