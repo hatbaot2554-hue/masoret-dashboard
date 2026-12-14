@@ -1,9 +1,19 @@
 import { NextResponse } from 'next/server';
-import { isDashboardRequest, genericServerError } from '../../../lib/security';
+import { isDashboardRequest, genericServerError, sharedSecretAllowed } from '../../../lib/security';
 import { createDbPool } from '../../../lib/db';
 import { ensureOrderEmailColumns, sendExternalOrderReadyEmail } from '../../../lib/orderEmails';
 
 const pool = createDbPool();
+
+// מחיקה רכה: ההזמנה נשארת במסד, מסומנת deleted_at, ולא מוצגת יותר ללקוח.
+// המספר שלה לא חוזר לשימוש, כי מונה מספרי ההזמנה רק עולה.
+function canDeleteOrder(request: Request): boolean {
+  if (isDashboardRequest(request)) return true
+  if (sharedSecretAllowed(request, 'DASHBOARD_ORDERS_API_SECRET', 'x-dashboard-orders-secret')) return true
+  return sharedSecretAllowed(request, 'AUTOMATION_API_SECRET', 'x-automation-secret')
+}
+
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export async function PATCH(request: Request, { params }: { params: { id: string } }) {
   try {
@@ -88,6 +98,33 @@ export async function GET(request: Request, { params }: { params: { id: string }
     }
 
     return NextResponse.json(result.rows[0])
+  } catch (e: unknown) {
+    return genericServerError(e)
+  }
+}
+
+export async function DELETE(request: Request, { params }: { params: { id: string } }) {
+  try {
+    if (!canDeleteOrder(request)) {
+      return NextResponse.json({ error: 'לא מורשה' }, { status: 401 })
+    }
+
+    const id = String(params.id || '').trim()
+    if (!uuidPattern.test(id)) {
+      return NextResponse.json({ error: 'מזהה הזמנה לא תקין' }, { status: 400 })
+    }
+
+    await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ`).catch(() => {})
+    const result = await pool.query(
+      `UPDATE orders SET deleted_at = NOW() WHERE id = $1 AND deleted_at IS NULL RETURNING id, order_number`,
+      [id]
+    )
+
+    if (result.rows.length === 0) {
+      return NextResponse.json({ error: 'הזמנה לא נמצאה' }, { status: 404 })
+    }
+
+    return NextResponse.json({ success: true, id: result.rows[0].id, order_number: result.rows[0].order_number })
   } catch (e: unknown) {
     return genericServerError(e)
   }
