@@ -117,6 +117,9 @@ async function ensureOrdersTable() {
   await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS idempotency_key TEXT, ADD COLUMN IF NOT EXISTS request_hash TEXT`)
   await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS order_number INTEGER`)
   await pool.query(`CREATE SEQUENCE IF NOT EXISTS order_number_seq START WITH 10000`)
+  await pool.query(`CREATE TABLE IF NOT EXISTS order_number_counter (id INTEGER PRIMARY KEY, last_number INTEGER NOT NULL DEFAULT 9999)`)
+  await pool.query(`INSERT INTO order_number_counter (id, last_number) VALUES (1, 9999) ON CONFLICT (id) DO NOTHING`)
+  await pool.query(`UPDATE order_number_counter SET last_number = GREATEST(last_number, COALESCE((SELECT MAX(order_number) FROM orders), 9999)) WHERE id = 1`)
   await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS orders_order_number_unique ON orders(order_number)`)
   await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS orders_idempotency_key_unique ON orders(idempotency_key)`)
 }
@@ -296,11 +299,11 @@ export async function POST(request: Request) {
     total_price = Number(total_price) + shippingPrice
     profit = total_price - Number(cost_price || 0)
 
-    // רצף בלי חורים: נועלים את המספר הבא, מחשבים אותו מטבלת ההזמנות ומכניסים באותה טרנזקציה.
-    // אם ההכנסה נכשלת, המספר לא נשרף והבא בתור יקבל אותו.
+    // המספר הבא נלקח ממונה קבוע. מספר של הזמנה שנמחקה לא חוזר לשימוש.
+    // המונה מתעדכן באותה טרנזקציה, ולכן כשל לא שורף מספר.
     await client.query("SELECT pg_advisory_xact_lock(hashtextextended('order-number', 0))")
     const nextNumber = await client.query(
-      "SELECT GREATEST(COALESCE(MAX(order_number), 9999) + 1, 10000) AS value FROM orders"
+      "UPDATE order_number_counter SET last_number = GREATEST(last_number + 1, 10000) WHERE id = 1 RETURNING last_number AS value"
     )
     const orderNumber = Number(nextNumber.rows[0]?.value || 10000)
     const result = await client.query(
@@ -318,11 +321,6 @@ export async function POST(request: Request) {
       ]
     )
     await client.query('COMMIT')
-    // משאירים את רצף Postgres מסונכרן כדי שלא יוחזר מספר שכבר בשימוש.
-    await pool.query(
-      "SELECT setval('order_number_seq', GREATEST($1::int, (SELECT last_value FROM order_number_seq)))",
-      [orderNumber]
-    ).catch(() => {})
     return NextResponse.json(publicOrder(result.rows[0]))
     } catch (error) {
       await client.query('ROLLBACK')
