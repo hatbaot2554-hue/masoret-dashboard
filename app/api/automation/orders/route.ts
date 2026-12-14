@@ -111,6 +111,7 @@ async function readyOrders(limit: number) {
     `SELECT *
      FROM orders
      WHERE status = $1
+       AND deleted_at IS NULL
        AND (auto_submitted = FALSE OR auto_submitted IS NULL)
        AND (source = 'ai_chat_safe' OR COALESCE(notes, '') LIKE '%AI_CHAT_SAFE_ORDER%')
      ORDER BY created_at ASC
