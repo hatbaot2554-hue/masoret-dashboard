@@ -26,18 +26,28 @@ export async function POST(request: Request) {
     );
 
     let updated: string | null = null;
-    if (body.username && body.newPassword) {
+    if (body.newPassword) {
       const password = String(body.newPassword);
       if (password.length < 10 || !/[A-Za-zא-ת]/.test(password) || !/\d/.test(password)) {
         return NextResponse.json({ error: 'הסיסמה חייבת להיות באורך 10 תווים לפחות, עם אות ומספר.' }, { status: 400 });
       }
-      const result = await pool.query(
-        `UPDATE users SET password_hash = $1, updated_at = NOW()
-         WHERE LOWER(username) = LOWER($2) AND is_active = TRUE
-         RETURNING username`,
-        [hashPassword(password), body.username]
+      const manager = await pool.query(
+        `SELECT username FROM users
+         WHERE is_active = TRUE
+           AND (LOWER(username) = 'admin' OR LOWER(role) IN ('admin', 'owner', 'super_admin'))
+         ORDER BY CASE WHEN LOWER(username) = 'admin' THEN 0 ELSE 1 END, id
+         LIMIT 1`
       );
-      updated = result.rows[0]?.username || null;
+      const target = String(body.username || manager.rows[0]?.username || '').trim();
+      if (target) {
+        const result = await pool.query(
+          `UPDATE users SET password_hash = $1, updated_at = NOW()
+           WHERE LOWER(username) = LOWER($2) AND is_active = TRUE
+           RETURNING username`,
+          [hashPassword(password), target]
+        );
+        updated = result.rows[0]?.username || null;
+      }
     }
 
     return NextResponse.json({ users: users.rows, updated, database: 'ok' });
