@@ -1,0 +1,38 @@
+-- coupons: קופונים ללקוחות.
+CREATE TABLE IF NOT EXISTS coupons (
+  id BIGSERIAL PRIMARY KEY,
+  code TEXT UNIQUE,
+  owner_name TEXT,
+  owner_email TEXT,
+  owner_phone TEXT,
+  benefit_type TEXT NOT NULL DEFAULT 'percent',
+  benefit_value NUMERIC NOT NULL DEFAULT 0,
+  remaining_value NUMERIC,
+  usage_limit INTEGER NOT NULL DEFAULT 1,
+  used_count INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'active',
+  source_order_id TEXT,
+  note TEXT,
+  expires_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  used_at TIMESTAMPTZ
+);
+
+ALTER TABLE coupons ADD COLUMN IF NOT EXISTS owner_name TEXT;
+ALTER TABLE coupons ADD COLUMN IF NOT EXISTS owner_email TEXT;
+ALTER TABLE coupons ADD COLUMN IF NOT EXISTS owner_phone TEXT;
+ALTER TABLE coupons ADD COLUMN IF NOT EXISTS benefit_type TEXT NOT NULL DEFAULT 'percent';
+ALTER TABLE coupons ADD COLUMN IF NOT EXISTS benefit_value NUMERIC NOT NULL DEFAULT 0;
+ALTER TABLE coupons ADD COLUMN IF NOT EXISTS remaining_value NUMERIC;
+ALTER TABLE coupons ADD COLUMN IF NOT EXISTS usage_limit INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE coupons ADD COLUMN IF NOT EXISTS used_count INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE coupons ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'active';
+ALTER TABLE coupons ADD COLUMN IF NOT EXISTS source_order_id TEXT;
+ALTER TABLE coupons ADD COLUMN IF NOT EXISTS note TEXT;
+ALTER TABLE coupons ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ;
+ALTER TABLE coupons ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+ALTER TABLE coupons ADD COLUMN IF NOT EXISTS used_at TIMESTAMPTZ;
+
+CREATE INDEX IF NOT EXISTS coupons_code_idx ON coupons(UPPER(code));
+CREATE INDEX IF NOT EXISTS coupons_status_idx ON coupons(status);
