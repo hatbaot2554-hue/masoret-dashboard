@@ -1599,8 +1599,12 @@ button:disabled {
 }
 
 .admin-menu-toggle,
-.admin-nav-close,
 .admin-nav-backdrop {
+  display: none;
+}
+
+/* .wp-sidebar button is more specific, so the close button needs its own rule. */
+.wp-sidebar .admin-nav-close {
   display: none;
 }
 
@@ -1751,7 +1755,7 @@ button:disabled {
     z-index: 45;
   }
 
-  .admin-nav-close {
+  .wp-sidebar .admin-nav-close {
     background: transparent;
     border: 1px solid #3c4348;
     color: #c3c4c7;
