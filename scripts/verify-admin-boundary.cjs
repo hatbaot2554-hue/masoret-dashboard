@@ -30,8 +30,8 @@ function request(payload) {
 (async () => {
   const customer = request({ purpose: 'customer', identifier: 'test@example.invalid', exp: Date.now() + 60000 });
   assert.equal(security.isDashboardRequest(customer), false);
-  assert.equal(security.isDashboardRequest(request({ username: 'admin', exp: Date.now() + 60000 })), true);
-  assert.equal(security.isDashboardRequest(request({ username: 'admin', exp: Date.now() - 1 })), false);
+  assert.equal(security.isDashboardRequest(request({ id: 1, username: 'admin', exp: Date.now() + 60000 })), true);
+  assert.equal(security.isDashboardRequest(request({ id: 1, username: 'admin', exp: Date.now() - 1 })), false);
   for (const [path, methods] of [
     ['contact', ['GET']], ['status-sync', ['POST']],
     ['source-orders/simulate', ['POST']], ['orders/[id]', ['GET', 'PATCH']],
