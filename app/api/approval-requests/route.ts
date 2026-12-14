@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createDbPool } from "../../lib/db";
-import { isDashboardRequest, sharedSecretAllowed } from "../../lib/security";
+import { isDashboardRequest, isSystemManager, sharedSecretAllowed } from "../../lib/security";
 import { createApprovalRequest, ensureApprovalRequests, type ApprovalSeverity } from "../../lib/approvalRequests";
 import { executeApprovedAction } from "../../lib/approvedActions";
 
@@ -63,8 +63,8 @@ export async function POST(request: Request) {
 
 export async function PATCH(request: Request) {
   try {
-    if (!isDashboardRequest(request)) {
-      return NextResponse.json({ error: "לא מורשה. התחבר מחדש ללוח הבקרה ואז נסה שוב." }, { status: 401 });
+    if (!isSystemManager(request)) {
+      return NextResponse.json({ error: "לא מורשה. הפעולה פתוחה רק למנהל מערכת." }, { status: 401 });
     }
 
     const body = await request.json().catch(() => ({})) as {
