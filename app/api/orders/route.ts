@@ -63,7 +63,7 @@ function publicOrder(row: Record<string, unknown>) {
   };
 }
 
-async function ensureOrdersTable() {
+async function createOrdersSchema() {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS orders (
       id SERIAL PRIMARY KEY,
@@ -125,6 +125,19 @@ async function ensureOrdersTable() {
   await pool.query(`CREATE INDEX IF NOT EXISTS orders_status_idx ON orders(status)`)
   await pool.query(`CREATE INDEX IF NOT EXISTS orders_deleted_at_idx ON orders(deleted_at)`)
   await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS orders_idempotency_key_unique ON orders(idempotency_key)`)
+}
+
+let ordersSchemaReady: Promise<void> | null = null;
+
+// בודקים את הסכימה פעם אחת לתהליך, ולא בכל בקשה.
+async function ensureOrdersTable() {
+  if (!ordersSchemaReady) {
+    ordersSchemaReady = createOrdersSchema().catch((error) => {
+      ordersSchemaReady = null;
+      throw error;
+    })
+  }
+  await ordersSchemaReady
 }
 
 export async function GET(request: Request) {
@@ -196,11 +209,16 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'לא מורשה' }, { status: 401 })
     }
 
-    let query = 'SELECT * FROM orders'
-    const params: string[] = []
-    const conditions: string[] = ['deleted_at IS NULL']
+    // חיפוש, סינון ועימוד בצד השרת. הדפדפן מקבל עמוד אחד בלבד.
+    const q = (searchParams.get('q') || '').trim().toLowerCase()
+    const field = (searchParams.get('field') || 'all').trim()
+    const limit = Math.min(Math.max(Math.trunc(Number(searchParams.get('limit') || 50)) || 50, 1), 200)
+    const offset = Math.max(Math.trunc(Number(searchParams.get('offset') || 0)) || 0, 0)
 
-    if (status) {
+    const conditions: string[] = ['deleted_at IS NULL']
+    const params: string[] = []
+
+    if (status && status !== 'all') {
       params.push(status)
       conditions.push(`status = $${params.length}`)
     }
@@ -209,14 +227,47 @@ export async function GET(request: Request) {
       conditions.push(`(auto_submitted = FALSE OR auto_submitted IS NULL)`)
     }
 
-    if (conditions.length > 0) {
-      query += ' WHERE ' + conditions.join(' AND ')
+    if (q) {
+      params.push(`%${q}%`)
+      const like = `$${params.length}`
+      const byNumber = `(CAST(order_number AS TEXT) LIKE ${like} OR LOWER(COALESCE(external_order_id, '')) LIKE ${like} OR CAST(id AS TEXT) LIKE ${like})`
+      const byEmail = `LOWER(COALESCE(customer_email, '')) LIKE ${like}`
+      const byCustomer = `(LOWER(COALESCE(customer_name, '')) LIKE ${like} OR COALESCE(customer_phone, '') LIKE ${like})`
+      const byProducts = `LOWER(COALESCE(items::text, '')) LIKE ${like}`
+      if (field === 'order' || field === 'orderNumber') {
+        conditions.push(byNumber)
+      } else if (field === 'name') {
+        conditions.push(byEmail)
+      } else if (field === 'customer') {
+        conditions.push(byCustomer)
+      } else if (field === 'products') {
+        conditions.push(byProducts)
+      } else {
+        conditions.push(`(${byNumber} OR ${byEmail} OR ${byCustomer} OR ${byProducts} OR LOWER(COALESCE(customer_address, '')) LIKE ${like})`)
+      }
     }
 
-    query += ' ORDER BY created_at DESC LIMIT 500'
+    const where = conditions.length > 0 ? ' WHERE ' + conditions.join(' AND ') : ''
+    const [page, totals, counts] = await Promise.all([
+      pool.query(`SELECT * FROM orders${where} ORDER BY created_at DESC LIMIT ${limit} OFFSET ${offset}`, params),
+      pool.query(`SELECT COUNT(*)::int AS total FROM orders${where}`, params),
+      pool.query(`SELECT status, COUNT(*)::int AS count FROM orders WHERE deleted_at IS NULL GROUP BY status`),
+    ])
 
-    const result = await pool.query(query, params)
-    return NextResponse.json(result.rows)
+    const statusCounts: Record<string, number> = { all: 0 }
+    for (const row of counts.rows as { status: string | null; count: number }[]) {
+      const key = row.status || 'pending'
+      statusCounts[key] = (statusCounts[key] || 0) + Number(row.count || 0)
+      statusCounts.all += Number(row.count || 0)
+    }
+
+    return NextResponse.json({
+      orders: page.rows,
+      total: Number((totals.rows[0] as { total?: number } | undefined)?.total || 0),
+      limit,
+      offset,
+      counts: statusCounts,
+    })
   } catch (e: unknown) {
     return genericServerError(e)
   }
