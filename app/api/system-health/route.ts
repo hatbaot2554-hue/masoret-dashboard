@@ -3,6 +3,7 @@ import crypto from "crypto";
 import { createDbPool } from "../../lib/db";
 import { createApprovalRequest } from "../../lib/approvalRequests";
 import { isActiveDashboardUser } from "../../lib/security";
+import { emailReadiness } from "../../lib/email";
 
 type CheckStatus = "ok" | "missing" | "warning" | "error" | "unknown";
 
@@ -430,6 +431,30 @@ async function catalogChecks(): Promise<HealthCheck[]> {
   }
 }
 
+function customerEmailCheck(): HealthCheck {
+  const state = emailReadiness();
+  if (!state.hasKey) {
+    return check(
+      "CUSTOMER_EMAIL_DELIVERY",
+      "מייל ללקוחות",
+      "מיילים",
+      "missing",
+      "לא מוגדר מפתח Resend, ולכן לא נשלח מייל ללקוח.",
+      "הלקוח לא יקבל מספר הזמנה במייל.",
+      "הגדר RESEND_API_KEY ב-Vercel."
+    );
+  }
+  return check(
+    "CUSTOMER_EMAIL_DELIVERY",
+    "מייל ללקוחות",
+    "מיילים",
+    state.canSendToCustomers ? "ok" : "warning",
+    `${state.detail} כתובת השולח: ${state.from}`,
+    state.canSendToCustomers ? undefined : "מייל ללקוח לא יגיע עד שהדומיין יאומת.",
+    state.nextStep
+  );
+}
+
 async function resendCheck(): Promise<HealthCheck> {
   if (!configured("RESEND_API_KEY")) {
     return check(
@@ -590,6 +615,7 @@ export async function GET(request: Request) {
     ...dbChecks,
     ...catalogChecksResult,
     mailCheck,
+    customerEmailCheck(),
     ...secretChecks(),
   ];
   await createApprovalRequestsForCriticalChecks(checks).catch((error) =>
