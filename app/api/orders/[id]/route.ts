@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { isDashboardRequest } from '../../../lib/security';
+import { isDashboardRequest, genericServerError } from '../../../lib/security';
 import { createDbPool } from '../../../lib/db';
 import { ensureOrderEmailColumns, sendExternalOrderReadyEmail } from '../../../lib/orderEmails';
 
@@ -71,8 +71,7 @@ export async function PATCH(request: Request, { params }: { params: { id: string
 
     return NextResponse.json(result.rows[0])
   } catch (e: unknown) {
-    const msg = e instanceof Error ? e.message : 'שגיאה'
-    return NextResponse.json({ error: msg }, { status: 500 })
+    return genericServerError(e)
   }
 }
 
@@ -90,7 +89,6 @@ export async function GET(request: Request, { params }: { params: { id: string }
 
     return NextResponse.json(result.rows[0])
   } catch (e: unknown) {
-    const msg = e instanceof Error ? e.message : 'שגיאה'
-    return NextResponse.json({ error: msg }, { status: 500 })
+    return genericServerError(e)
   }
 }
