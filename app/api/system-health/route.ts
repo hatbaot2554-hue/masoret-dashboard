@@ -26,9 +26,6 @@ type HealthSummary = {
 
 const WEBSITE_URL = process.env.WEBSITE_URL || "https://masoret-website.vercel.app";
 const WEBSITE_HEALTH_URL = process.env.WEBSITE_HEALTH_URL || `${WEBSITE_URL}/api/system-health`;
-const PRODUCTS_CATALOG_URL =
-  process.env.PRODUCTS_CATALOG_URL ||
-  "https://raw.githubusercontent.com/hatbaot2554-hue/masoret-automation/main/products.json";
 
 const pool = createDbPool();
 
