@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createDbPool } from '../../lib/db';
-import { isDashboardRequest } from '../../lib/security';
+import { isSystemManager } from '../../lib/security';
 
 type ShabbatWindow = {
   id: string;
@@ -128,7 +128,7 @@ export async function GET() {
 
 export async function PATCH(request: Request) {
   try {
-    if (!isDashboardRequest(request)) {
+    if (!isSystemManager(request)) {
       return NextResponse.json({ error: 'לא מורשה' }, { status: 401 });
     }
 
