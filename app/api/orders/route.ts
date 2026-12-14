@@ -121,6 +121,9 @@ async function ensureOrdersTable() {
   await pool.query(`INSERT INTO order_number_counter (id, last_number) VALUES (1, 9999) ON CONFLICT (id) DO NOTHING`)
   await pool.query(`UPDATE order_number_counter SET last_number = GREATEST(last_number, COALESCE((SELECT MAX(order_number) FROM orders), 9999)) WHERE id = 1`)
   await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS orders_order_number_unique ON orders(order_number)`)
+  await pool.query(`CREATE INDEX IF NOT EXISTS orders_created_at_idx ON orders(created_at DESC)`)
+  await pool.query(`CREATE INDEX IF NOT EXISTS orders_status_idx ON orders(status)`)
+  await pool.query(`CREATE INDEX IF NOT EXISTS orders_deleted_at_idx ON orders(deleted_at)`)
   await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS orders_idempotency_key_unique ON orders(idempotency_key)`)
 }
 
@@ -210,7 +213,7 @@ export async function GET(request: Request) {
       query += ' WHERE ' + conditions.join(' AND ')
     }
 
-    query += ' ORDER BY created_at DESC'
+    query += ' ORDER BY created_at DESC LIMIT 500'
 
     const result = await pool.query(query, params)
     return NextResponse.json(result.rows)
