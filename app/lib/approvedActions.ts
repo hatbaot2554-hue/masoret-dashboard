@@ -1,5 +1,5 @@
 import { Pool } from "pg";
-import { ensureCouponsTable, generateCouponCode } from "./coupons";
+import { generateCouponCode } from "./coupons";
 
 type ApprovalRow = {
   action_key?: string | null;
@@ -74,7 +74,6 @@ export async function executeApprovedAction(pool: Pool, request: ApprovalRow) {
   }
 
   if (actionKey === "coupon:create") {
-    await ensureCouponsTable(pool);
     const benefitType = payload.benefitType === "fixed" ? "fixed" : "percent";
     const benefitValue = Math.max(0, Number(payload.benefitValue || 0));
     if (!benefitValue) throw new Error("חסר ערך זיכוי/הנחה ליצירת קופון.");
