@@ -116,7 +116,7 @@ async function ensureOrdersTable() {
   `)
   await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS idempotency_key TEXT, ADD COLUMN IF NOT EXISTS request_hash TEXT`)
   await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS order_number INTEGER`)
-  await pool.query(`CREATE SEQUENCE IF NOT EXISTS order_number_seq START WITH 10000`)
+  await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ`)
   await pool.query(`CREATE TABLE IF NOT EXISTS order_number_counter (id INTEGER PRIMARY KEY, last_number INTEGER NOT NULL DEFAULT 9999)`)
   await pool.query(`INSERT INTO order_number_counter (id, last_number) VALUES (1, 9999) ON CONFLICT (id) DO NOTHING`)
   await pool.query(`UPDATE order_number_counter SET last_number = GREATEST(last_number, COALESCE((SELECT MAX(order_number) FROM orders), 9999)) WHERE id = 1`)
@@ -143,7 +143,7 @@ export async function GET(request: Request) {
         return NextResponse.json({ error: 'מספר טלפון לא תקין' }, { status: 400 })
       }
       const phoneRows = await pool.query(
-        `SELECT * FROM orders WHERE regexp_replace(COALESCE(customer_phone, ''), '\D', '', 'g') = $1 ORDER BY created_at DESC LIMIT 50`,
+        `SELECT * FROM orders WHERE deleted_at IS NULL AND regexp_replace(COALESCE(customer_phone, ''), '\D', '', 'g') = $1 ORDER BY created_at DESC LIMIT 50`,
         [digits]
       )
       const phoneOrder = phoneRows.rows.find(row => matchesOrderNumber(row, orderNumber))
@@ -156,7 +156,7 @@ export async function GET(request: Request) {
     if (orderNumber && email) {
       if (!customerSession(request, email) && !isDashboardRequest(request)) return NextResponse.json({ error: 'יש להתחבר לחשבון באמצעות קוד האימות לפני צפייה בהזמנה.' }, { status: 401 });
       const result = await pool.query(
-        `SELECT * FROM orders WHERE LOWER(customer_email) = LOWER($1) ORDER BY created_at DESC LIMIT 50`,
+        `SELECT * FROM orders WHERE deleted_at IS NULL AND LOWER(customer_email) = LOWER($1) ORDER BY created_at DESC LIMIT 50`,
         [email]
       )
       const normalizedOrderNumber = orderNumber.replace(/\s/g, '')
@@ -178,11 +178,11 @@ export async function GET(request: Request) {
       const normalizedPhone = account.replace(/\D/g, '')
       const result = isEmail
         ? await pool.query(
-            `SELECT * FROM orders WHERE LOWER(customer_email) = LOWER($1) ORDER BY created_at DESC LIMIT 100`,
+            `SELECT * FROM orders WHERE deleted_at IS NULL AND LOWER(customer_email) = LOWER($1) ORDER BY created_at DESC LIMIT 100`,
             [account]
           )
         : await pool.query(
-            `SELECT * FROM orders WHERE regexp_replace(COALESCE(customer_phone, ''), '\\D', '', 'g') = $1 ORDER BY created_at DESC LIMIT 100`,
+            `SELECT * FROM orders WHERE deleted_at IS NULL AND regexp_replace(COALESCE(customer_phone, ''), '\\D', '', 'g') = $1 ORDER BY created_at DESC LIMIT 100`,
             [normalizedPhone]
           )
 
@@ -195,7 +195,7 @@ export async function GET(request: Request) {
 
     let query = 'SELECT * FROM orders'
     const params: string[] = []
-    const conditions: string[] = []
+    const conditions: string[] = ['deleted_at IS NULL']
 
     if (status) {
       params.push(status)
