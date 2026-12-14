@@ -18,6 +18,7 @@ const pool = { async query(sql, values = []) {
 const mocks = {
   'next/server': { NextResponse: { json: (data, init = {}) => ({ data, status: init.status || 200 }) } },
   '../../lib/db': { createDbPool: () => pool },
+  '../../lib/sharedRateLimit': { sharedRateLimit: async () => true },
   '../../lib/email': { sendSystemEmail: async (_to, _subject, html) => { deliveredCode = html.match(/<strong>(\d+)<\/strong>/)[1]; return { success: true }; } },
   '../../lib/security': { signDashboardPayload: sign, rateLimit: () => true, clientIp: () => 'test', genericServerError: e => { throw e; } },
   './security': { signDashboardPayload: sign, safeEqual: (a,b) => a === b },
