@@ -1,0 +1,38 @@
+name: Clear test orders
+
+on:
+  push:
+    paths:
+      - .github/workflows/clear-test-orders.yml
+
+permissions:
+  contents: write
+
+jobs:
+  clear:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Delete test orders
+        env:
+          SECRET: ${{ secrets.AUTOMATION_API_SECRET }}
+        run: |
+          ids="dc865b8f-85f0-4cd5-825a-f75362fc5f6f 2f48946f-3195-4334-9ba7-4708c9725ccf 5a64ae88-fd76-4b3e-8eb2-8e81b9516df7 1f5a94ec-58fb-4f74-b20b-6af091512bbf 1a03dbda-f777-44b7-bd61-7fbe04cf9f4b"
+          echo "[" > clear-test-orders-result.json
+          first=1
+          for id in $ids; do
+            code=$(curl -s -o /tmp/r.json -w '%{http_code}' -X DELETE -H "x-automation-secret: $SECRET" "https://masoret-dashboard.vercel.app/api/orders/$id")
+            body=$(tr -d '\n' < /tmp/r.json)
+            [ $first -eq 1 ] || echo "," >> clear-test-orders-result.json
+            first=0
+            printf '{"id":"%s","code":%s,"body":"%s"}' "$id" "$code" "$body" >> clear-test-orders-result.json
+          done
+          echo "]" >> clear-test-orders-result.json
+          cat clear-test-orders-result.json
+      - name: Commit result
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add clear-test-orders-result.json
+          git commit -m "Record test order cleanup result" || true
+          git push
