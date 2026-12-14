@@ -11,6 +11,7 @@ const client = {
     if (sql === 'COMMIT') return {};
     if (/pg_advisory_xact_lock/.test(sql)) return { rows: [] };
     if (/FROM orders WHERE idempotency_key/.test(sql)) return { rows: existing ? [existing] : [] };
+    if (/UPDATE order_number_counter/.test(sql)) return { rows: [{ value: 10000 }] };
     if (/SELECT \*/.test(sql) && /FROM coupons/.test(sql)) {
       assert.match(sql, /FOR UPDATE/);
       return { rows: unavailable ? [] : [{ id: 1, code: 'TEST', benefit_type: 'fixed', benefit_value: 10, remaining_value: 10 }] };
