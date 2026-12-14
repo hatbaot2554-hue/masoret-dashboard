@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createDbPool } from "../../lib/db";
 import { isDashboardRequest, sharedSecretAllowed } from "../../lib/security";
-import { ensureCouponsTable, generateCouponCode } from "../../lib/coupons";
+import { generateCouponCode } from "../../lib/coupons";
 import { sendSystemEmail } from "../../lib/email";
 
 const pool = createDbPool();
@@ -15,7 +15,6 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "לא מורשה" }, { status: 401 });
   }
 
-  await ensureCouponsTable(pool);
   const result = await pool.query("SELECT * FROM coupons ORDER BY created_at DESC LIMIT 200");
   return NextResponse.json({ coupons: result.rows });
 }
@@ -38,7 +37,6 @@ export async function POST(request: Request) {
     expiresAt?: string | null;
   };
 
-  await ensureCouponsTable(pool);
   let code = String(body.code || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 16);
   if (!code) {
     for (let attempt = 0; attempt < 8; attempt += 1) {
