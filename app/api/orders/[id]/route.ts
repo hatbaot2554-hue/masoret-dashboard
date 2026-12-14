@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { isDashboardRequest, genericServerError, sharedSecretAllowed } from '../../../lib/security';
 import { createDbPool } from '../../../lib/db';
-import { ensureOrderEmailColumns, sendExternalOrderReadyEmail } from '../../../lib/orderEmails';
+import { sendExternalOrderReadyEmail } from '../../../lib/orderEmails';
 
 const pool = createDbPool();
 
@@ -35,8 +35,6 @@ export async function PATCH(request: Request, { params }: { params: { id: string
     const updates: string[] = []
     const values: (string | boolean)[] = []
 
-    await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS admin_notes JSONB DEFAULT '[]'::jsonb`).catch(() => {})
-    await ensureOrderEmailColumns(pool).catch(() => {})
 
     if (auto_submitted !== undefined) {
       values.push(auto_submitted)
@@ -114,7 +112,6 @@ export async function DELETE(request: Request, { params }: { params: { id: strin
       return NextResponse.json({ error: 'מזהה הזמנה לא תקין' }, { status: 400 })
     }
 
-    await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ`).catch(() => {})
     const result = await pool.query(
       `UPDATE orders SET deleted_at = NOW() WHERE id = $1 AND deleted_at IS NULL RETURNING id, order_number`,
       [id]
