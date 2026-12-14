@@ -10,6 +10,17 @@ const CATALOG_URL =
 
 const pool = createDbPool();
 
+// שדות כבדים שאינם נדרשים לרשימות. הם נשלחים רק לבקשת מוצר בודד.
+const SLIM_OMIT = new Set(["full_description", "images"]);
+
+function slimProduct(product: Record<string, unknown>): Record<string, unknown> {
+  const copy: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(product)) {
+    if (!SLIM_OMIT.has(key)) copy[key] = value;
+  }
+  return copy;
+}
+
 let fallbackCache: { at: number; products: Record<string, unknown>[] } | null = null;
 
 async function fallbackCatalog(): Promise<Record<string, unknown>[]> {
@@ -87,16 +98,17 @@ export async function GET(request: Request) {
     2000,
     Math.max(1, parseInt(searchParams.get("per_page") || searchParams.get("limit") || "50", 10) || 50)
   );
+  const full = searchParams.get("full") === "1";
 
   try {
     if (mode === "catalog") {
       const result = await pool.query(
         "SELECT catalog_index, data FROM products ORDER BY catalog_index ASC NULLS LAST LIMIT 20000"
       );
-      const products = result.rows.map((row) => ({
-        ...row.data,
-        index: row.catalog_index ?? 0,
-      }));
+      const products = result.rows.map((row) => {
+        const product = { ...row.data, index: row.catalog_index ?? 0 };
+        return full ? product : slimProduct(product);
+      });
       if (products.length === 0) throw new Error("טבלת המוצרים ריקה.");
       return NextResponse.json(products);
     }
@@ -142,7 +154,9 @@ export async function GET(request: Request) {
     try {
       const catalog = await fallbackCatalog();
       const filtered = sortProducts(filterFallback(catalog, { q, category, tag, ids }), sort);
-      if (mode === "catalog") return NextResponse.json(filtered);
+      if (mode === "catalog") {
+        return NextResponse.json(full ? filtered : filtered.map(slimProduct));
+      }
       const total = filtered.length;
       const start = (page - 1) * perPage;
       return NextResponse.json({
