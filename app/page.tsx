@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import AdminSidebar from './components/AdminSidebar';
 
 type OrderItem = {
   name?: string;
@@ -1084,6 +1085,27 @@ export default function Dashboard() {
     };
   }, [authed, selected, orders]);
 
+  async function deleteOrder(id: string) {
+    if (!window.confirm('למחוק את ההזמנה? המספר שלה לא יחזור לשימוש.')) return;
+    setSaving(true);
+    try {
+      const response = await fetch('/api/orders/' + encodeURIComponent(id), {
+        method: 'DELETE',
+        headers: { ...dashboardAuthHeaders() },
+      });
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.error || 'מחיקת ההזמנה נכשלה');
+      }
+      setOrders((prev) => prev.filter((order) => order.id !== id));
+      setSelected((prev) => (prev?.id === id ? null : prev));
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : 'מחיקת ההזמנה נכשלה');
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function updateStatus(id: string, status: string) {
     setSaving(true);
     await fetch('/api/orders', {
@@ -1602,18 +1624,20 @@ export default function Dashboard() {
   if (activeView !== 'orders') {
     const maxProductRevenue = Math.max(...topProducts.map((item) => item.revenue), 1);
     const maxSourceCount = Math.max(...sourceStats.map((item) => item.count), 1);
+    const pendingOrders = orders
+      .filter((order) => ['pending', 'needs_care', 'ai_ready_for_source_submit'].includes(order.status))
+      .slice(0, 8);
     const viewTitle = NAV_ITEMS.find((item) => item.key === activeView)?.label || 'לוח בקרה';
 
     return (
       <main className="wp-admin-shell" dir="rtl">
-        <aside className="wp-sidebar">
-          <div className="wp-logo">מסורת</div>
-          {visibleNavItems.map((item) => (
-            <button key={item.key} className={item.key === activeView ? 'active' : ''} type="button" onClick={() => openAdminView(item.key)}>
-              {item.label}
-            </button>
-          ))}
-        </aside>
+        <AdminSidebar
+          active={activeView}
+          allowedKeys={visibleNavItems.map((item) => item.key)}
+          onNavigate={(key) => openAdminView(key as AdminView)}
+          onLogout={logout}
+          userName={currentUser?.fullName || currentUser?.username || ''}
+        />
 
         <section className="wp-main">
           <header className="wp-topbar">
@@ -1626,7 +1650,7 @@ export default function Dashboard() {
             <button type="button" onClick={fetchOrders}>רענון נתונים</button>
           </div>
 
-          {(activeView === 'dashboard' || activeView === 'reports' || activeView === 'graphs') && (
+          {activeView === 'dashboard' && (
             <>
               <section className="metric-grid">
                 <div><span>הזמנות</span><strong>{orders.length}</strong></div>
@@ -1635,34 +1659,77 @@ export default function Dashboard() {
                 <div><span>רווח</span><strong>{formatMoney(dashboardStats.profit)}</strong></div>
               </section>
 
-              <section className="analytics-grid">
-                <div className="wp-panel">
-                  <h3>מוצרים מובילים</h3>
-                  <div className="bar-list">
-                    {topProducts.length === 0 ? <p>אין נתוני מוצרים להצגה</p> : topProducts.map((item) => (
-                      <div key={item.name} className="bar-row">
-                        <span>{item.name}</span>
-                        <div><i style={{ width: `${Math.max(8, (item.revenue / maxProductRevenue) * 100)}%` }} /></div>
-                        <strong>{formatMoney(item.revenue)}</strong>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="wp-panel">
-                  <h3>מקורות הזמנה</h3>
-                  <div className="bar-list compact">
-                    {sourceStats.length === 0 ? <p>אין נתוני מקורות להצגה</p> : sourceStats.map((item) => (
-                      <div key={item.name} className="bar-row">
-                        <span>{item.name}</span>
-                        <div><i style={{ width: `${Math.max(8, (item.count / maxSourceCount) * 100)}%` }} /></div>
-                        <strong>{item.count}</strong>
-                      </div>
-                    ))}
-                  </div>
-                </div>
+              <section className="wp-panel admin-table-panel">
+                <h3>הזמנות שממתינות לטיפול</h3>
+                {pendingOrders.length === 0 ? (
+                  <p>אין הזמנות שממתינות לטיפול.</p>
+                ) : (
+                  <table className="simple-admin-table">
+                    <thead><tr><th>הזמנה</th><th>לקוח</th><th>סכום</th><th>נוצרה</th></tr></thead>
+                    <tbody>
+                      {pendingOrders.map((order) => (
+                        <tr key={order.id}>
+                          <td>
+                            <button className="order-link" type="button" onClick={() => setSelected(order)}>
+                              #{displayOrderId(order)}
+                            </button>
+                          </td>
+                          <td>{order.customer_name}</td>
+                          <td>{formatMoney(order.total_price)}</td>
+                          <td>{dateHe(order.created_at)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
               </section>
             </>
+          )}
+
+          {activeView === 'reports' && (
+            <section className="wp-panel admin-table-panel">
+              <h3>מכירות לפי מוצר</h3>
+              <table className="simple-admin-table">
+                <thead><tr><th>מוצר</th><th>כמות</th><th>מכירות</th></tr></thead>
+                <tbody>
+                  {topProducts.length === 0 ? (
+                    <tr><td colSpan={3}>אין נתוני מוצרים להצגה</td></tr>
+                  ) : topProducts.map((item) => (
+                    <tr key={item.name}><td>{item.name}</td><td>{item.qty}</td><td>{formatMoney(item.revenue)}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+            </section>
+          )}
+
+          {activeView === 'graphs' && (
+            <section className="analytics-grid">
+              <div className="wp-panel">
+                <h3>מוצרים מובילים</h3>
+                <div className="bar-list">
+                  {topProducts.length === 0 ? <p>אין נתוני מוצרים להצגה</p> : topProducts.map((item) => (
+                    <div key={item.name} className="bar-row">
+                      <span>{item.name}</span>
+                      <div><i style={{ width: `${Math.max(8, (item.revenue / maxProductRevenue) * 100)}%` }} /></div>
+                      <strong>{formatMoney(item.revenue)}</strong>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="wp-panel">
+                <h3>מקורות הזמנה</h3>
+                <div className="bar-list compact">
+                  {sourceStats.length === 0 ? <p>אין נתוני מקורות להצגה</p> : sourceStats.map((item) => (
+                    <div key={item.name} className="bar-row">
+                      <span>{item.name}</span>
+                      <div><i style={{ width: `${Math.max(8, (item.count / maxSourceCount) * 100)}%` }} /></div>
+                      <strong>{item.count}</strong>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </section>
           )}
 
           {activeView === 'products' && (
@@ -2228,14 +2295,13 @@ export default function Dashboard() {
     const shippingPrice = Math.max(0, Number(selected.total_price || 0) - items.reduce((sum, item) => sum + Number(item.price || 0) * Number(item.quantity || 1), 0));
     return (
       <main className="wp-admin-shell" dir="rtl">
-        <aside className="wp-sidebar">
-          <div className="wp-logo">מסורת</div>
-          {visibleNavItems.map((item) => (
-            <button key={item.key} className={item.key === activeView ? 'active' : ''} type="button" onClick={() => openAdminView(item.key)}>
-              {item.label}
-            </button>
-          ))}
-        </aside>
+        <AdminSidebar
+          active={activeView}
+          allowedKeys={visibleNavItems.map((item) => item.key)}
+          onNavigate={(key) => openAdminView(key as AdminView)}
+          onLogout={logout}
+          userName={currentUser?.fullName || currentUser?.username || ''}
+        />
 
         <section className="wp-main">
           <header className="wp-topbar">
@@ -2249,6 +2315,9 @@ export default function Dashboard() {
             <h1>עריכת הזמנה</h1>
             <button type="button" onClick={fetchOrders}>
               רענון
+            </button>
+            <button className="danger-button" type="button" onClick={() => deleteOrder(selected.id)} disabled={saving}>
+              מחק הזמנה
             </button>
           </div>
 
@@ -2516,14 +2585,13 @@ export default function Dashboard() {
 
   return (
     <main className="wp-admin-shell" dir="rtl">
-      <aside className="wp-sidebar">
-        <div className="wp-logo">מסורת</div>
-        {visibleNavItems.map((item) => (
-          <button key={item.key} className={item.key === activeView ? 'active' : ''} type="button" onClick={() => openAdminView(item.key)}>
-            {item.label}
-          </button>
-        ))}
-      </aside>
+      <AdminSidebar
+        active={activeView}
+        allowedKeys={visibleNavItems.map((item) => item.key)}
+        onNavigate={(key) => openAdminView(key as AdminView)}
+        onLogout={logout}
+        userName={currentUser?.fullName || currentUser?.username || ''}
+      />
 
       <section className="orders-admin">
       <header className="orders-top">
