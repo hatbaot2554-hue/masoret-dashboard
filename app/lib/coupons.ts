@@ -29,7 +29,9 @@ export function generateCouponCode() {
   return code;
 }
 
-export async function ensureCouponsTable(pool: CouponDatabase) {
+let couponsSchema: Promise<void> | null = null;
+
+async function createCouponsSchema(pool: CouponDatabase) {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS coupons (
       id BIGSERIAL PRIMARY KEY,
@@ -68,6 +70,17 @@ export async function ensureCouponsTable(pool: CouponDatabase) {
     ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     ADD COLUMN IF NOT EXISTS used_at TIMESTAMPTZ
   `);
+}
+
+// בודקים את הטבלה פעם אחת לתהליך, ולא בכל קריאה של קופון.
+export async function ensureCouponsTable(pool: CouponDatabase) {
+  if (!couponsSchema) {
+    couponsSchema = createCouponsSchema(pool).catch((error) => {
+      couponsSchema = null;
+      throw error;
+    });
+  }
+  await couponsSchema;
 }
 
 export async function findValidCoupon(pool: CouponDatabase, input: CouponValidationInput, options: { lock?: boolean; schemaReady?: boolean } = {}) {
