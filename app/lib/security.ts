@@ -54,18 +54,23 @@ const ACTIVE_TTL_MS = 60_000;
 function refreshActiveUser(id: number) {
   if (refreshing.has(id)) return;
   refreshing.add(id);
-  createDbPool()
-    .query<{ is_active: boolean | null }>('SELECT is_active FROM users WHERE id = $1', [id])
-    .then((result) => {
-      activeUsers.set(id, { active: result.rows[0]?.is_active === true, until: Date.now() + ACTIVE_TTL_MS });
-    })
-    .catch(() => {
-      const previous = activeUsers.get(id)?.active ?? true;
-      activeUsers.set(id, { active: previous, until: Date.now() + ACTIVE_TTL_MS });
-    })
-    .finally(() => {
-      refreshing.delete(id);
-    });
+  try {
+    createDbPool()
+      .query<{ is_active: boolean | null }>('SELECT is_active FROM users WHERE id = $1', [id])
+      .then((result) => {
+        activeUsers.set(id, { active: result.rows[0]?.is_active === true, until: Date.now() + ACTIVE_TTL_MS });
+      })
+      .catch(() => {
+        const previous = activeUsers.get(id)?.active ?? true;
+        activeUsers.set(id, { active: previous, until: Date.now() + ACTIVE_TTL_MS });
+      })
+      .finally(() => {
+        refreshing.delete(id);
+      });
+  } catch {
+    // כשל בשליפת מצב המשתמש לא חוסם את בדיקת ההרשאה עצמה.
+    refreshing.delete(id);
+  }
 }
 
 export function isActiveDashboardUser(payload: DashboardPayload | null): boolean {
