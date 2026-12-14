@@ -97,8 +97,19 @@ function buildUpsert(batch) {
 }
 
 const runStarted = new Date();
+function normalizedDatabaseUrl(raw) {
+  if (!raw) return raw;
+  try {
+    const url = new URL(raw);
+    url.searchParams.delete('sslmode');
+    return url.toString();
+  } catch {
+    return raw;
+  }
+}
+
 const pool = new pg.Pool({
-  connectionString,
+  connectionString: normalizedDatabaseUrl(connectionString),
   ssl: process.env.DATABASE_SSL === "false" ? false : { rejectUnauthorized: false },
   max: 2,
 });
