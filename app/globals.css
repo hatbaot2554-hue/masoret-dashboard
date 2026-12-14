@@ -824,6 +824,118 @@ button:disabled {
   margin-top: 6px;
 }
 
+.approval-summary {
+  align-items: center;
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  margin-top: 12px;
+}
+
+.approval-summary strong {
+  color: #092744;
+}
+
+.approval-summary button,
+.repair-logs-details summary {
+  background: #f3eee4;
+  border: 1px solid #d9cdb6;
+  border-radius: 999px;
+  color: #092744;
+  cursor: pointer;
+  font-weight: 700;
+  padding: 6px 12px;
+}
+
+/* שורת בעיה אחת. הפירוט נפתח בלחיצה. */
+.approval-card.compact {
+  display: block;
+  overflow: hidden;
+  padding: 0;
+}
+
+.approval-row {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  padding: 10px 14px;
+  text-align: right;
+  width: 100%;
+}
+
+.approval-row:hover {
+  background: #fbf8f2;
+}
+
+.approval-row-main {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.approval-row-main strong {
+  font-size: 15px;
+  margin: 0;
+}
+
+.approval-row-main small {
+  color: var(--muted);
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.approval-row-side {
+  align-items: center;
+  display: flex;
+  flex-shrink: 0;
+  gap: 8px;
+}
+
+.approval-caret {
+  color: #6b7c8f;
+  font-size: 12px;
+}
+
+.approval-card.compact.open .approval-row {
+  background: #fbf8f2;
+  border-bottom: 1px solid #ece3d3;
+}
+
+.approval-detail {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+}
+
+.approval-detail-meta {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.approval-recommended {
+  color: #092744;
+}
+
+.repair-logs-details {
+  margin-top: 8px;
+}
+
+.repair-logs-details summary {
+  display: inline-block;
+  list-style: none;
+}
+
+.repair-logs-details summary::-webkit-details-marker {
+  display: none;
+}
+
 .approval-card-actions {
   align-items: flex-end;
   display: flex;
