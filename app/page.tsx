@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import AdminSidebar from './components/AdminSidebar';
 
 type OrderItem = {
@@ -202,6 +202,7 @@ type ApprovalProgress = {
 type AdminView = 'dashboard' | 'orders' | 'products' | 'customers' | 'coupons' | 'reports' | 'graphs' | 'settings' | 'health' | 'management';
 
 const PRODUCT_SITE_URL = 'https://masoret-website.vercel.app';
+const ORDERS_PAGE_SIZE = 50;
 
 const STATUSES = [
   { key: 'pending', label: 'ממתין לטיפול', chip: 'red' },
@@ -843,6 +844,11 @@ export default function Dashboard() {
   const [search, setSearch] = useState('');
   const [searchField, setSearchField] = useState('all');
   const [filterStatus, setFilterStatus] = useState('all');
+  const [pageIndex, setPageIndex] = useState(0);
+  const [totalOrders, setTotalOrders] = useState(0);
+  const [serverCounts, setServerCounts] = useState<Record<string, number> | null>(null);
+  const [expandedApprovals, setExpandedApprovals] = useState<Record<number, boolean>>({});
+  const [showClosedApprovals, setShowClosedApprovals] = useState(false);
   const [bulkAction, setBulkAction] = useState('');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
@@ -918,11 +924,21 @@ export default function Dashboard() {
     }
   }, [approvalChats]);
 
-  async function fetchOrders() {
+  async function loadOrders(page: number) {
     setLoading(true);
     setOrdersError('');
+    const query = new URLSearchParams({
+      limit: String(ORDERS_PAGE_SIZE),
+      offset: String(Math.max(0, page) * ORDERS_PAGE_SIZE),
+    });
+    if (filterStatus && filterStatus !== 'all') query.set('status', filterStatus);
+    const text = search.trim();
+    if (text) {
+      query.set('q', text);
+      query.set('field', searchField || 'all');
+    }
     try {
-      const res = await fetch('/api/orders', { headers: dashboardAuthHeaders(), cache: 'no-store' });
+      const res = await fetch(`/api/orders?${query.toString()}`, { headers: dashboardAuthHeaders(), cache: 'no-store' });
       if (res.status === 401) {
         sessionStorage.clear();
         setAuthed(false);
@@ -938,6 +954,9 @@ export default function Dashboard() {
         throw new Error('השרת החזיר תשובה לא צפויה במקום רשימת הזמנות.');
       }
       setOrders(nextOrders);
+      const counts = data?.counts;
+      setServerCounts(counts && typeof counts === 'object' ? counts as Record<string, number> : null);
+      setTotalOrders(Number(data?.total ?? nextOrders.length));
     } catch (error) {
       setOrdersError(error instanceof Error ? error.message : 'לא ניתן לטעון הזמנות כרגע.');
     } finally {
@@ -945,9 +964,34 @@ export default function Dashboard() {
     }
   }
 
+  async function fetchOrders() {
+    await loadOrders(pageIndex);
+  }
+
+  function changePage(next: number) {
+    const page = Math.max(0, next);
+    setPageIndex(page);
+    loadOrders(page);
+  }
+
   useEffect(() => {
-    if (authed) fetchOrders();
+    if (authed) loadOrders(0);
   }, [authed]);
+
+  // החיפוש והסינון נשלחים לשרת אחרי הקלדה קצרה. הדפדפן לא מחזיק את כל ההזמנות.
+  const filtersReady = useRef(false);
+  useEffect(() => {
+    if (!authed) return;
+    if (!filtersReady.current) {
+      filtersReady.current = true;
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setPageIndex(0);
+      loadOrders(0);
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [search, searchField, filterStatus]);
 
   const normalizedRole = (currentUser?.role || '').trim().toLowerCase();
   const canManageSystem =
@@ -1540,37 +1584,16 @@ export default function Dashboard() {
     setActiveView(view);
   }
 
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return orders.filter((order) => {
-      const items = parseItems(order.items);
-      const values: Record<string, string> = {
-        all: [
-          order.customer_name,
-          order.customer_email,
-          order.customer_phone,
-          order.customer_address,
-          displayOrderId(order),
-          order.external_order_id,
-          items.map((i) => i.name).join(' '),
-        ].join(' '),
-        order: `${displayOrderId(order)} ${order.external_order_id || ''}`,
-        name: order.customer_email || '',
-        customer: `${order.customer_name || ''} ${order.customer_phone || ''}`,
-        products: items.map((i) => i.name).join(' '),
-        orderNumber: displayOrderId(order),
-      };
-      const searchOk = !q || (values[searchField] || values.all).toLowerCase().includes(q);
-      const statusOk = filterStatus === 'all' || order.status === filterStatus;
-      return searchOk && statusOk;
-    });
-  }, [orders, search, searchField, filterStatus]);
+  // החיפוש, הסינון והעימוד נעשים בשרת. הרשימה כאן היא העמוד הנוכחי בלבד.
+  const filtered = orders;
+  const totalPages = Math.max(1, Math.ceil((totalOrders || orders.length) / ORDERS_PAGE_SIZE));
 
   const statusCounts = useMemo(() => {
+    if (serverCounts) return serverCounts;
     const counts: Record<string, number> = { all: orders.length };
     for (const order of orders) counts[order.status || 'pending'] = (counts[order.status || 'pending'] || 0) + 1;
     return counts;
-  }, [orders]);
+  }, [orders, serverCounts]);
 
   const dashboardStats = useMemo(() => {
     const revenue = orders.reduce((sum, order) => sum + Number(order.total_price || 0), 0);
@@ -1592,6 +1615,16 @@ export default function Dashboard() {
 
   const aiSafeOrders = useMemo(() => orders.filter(isAiSafeOrder), [orders]);
   const aiDraftOrders = useMemo(() => orders.filter(isAiDraftOrder), [orders]);
+
+  // רק בקשות פתוחות מוצגות כברירת מחדל. סגורות מוסתרות כדי לחסוך מקום.
+  const problemApprovals = useMemo(
+    () => approvalRequests.filter((request) => request.status !== 'done' && request.status !== 'rejected'),
+    [approvalRequests]
+  );
+  const closedApprovals = useMemo(
+    () => approvalRequests.filter((request) => request.status === 'done' || request.status === 'rejected'),
+    [approvalRequests]
+  );
 
   const topProducts = useMemo(() => {
     const totals = new Map<string, { qty: number; revenue: number }>();
@@ -1828,11 +1861,24 @@ export default function Dashboard() {
                   <h4>בקשות אישור לתיקונים</h4>
                   <p>כאן יופיעו בעיות שהמערכת מצאה אבל לא נכון לתקן בלי אישור שלך, כמו שינוי אבטחה, מסד נתונים או פעולה שעלולה להשפיע על לקוחות.</p>
                   {approvalError && <div className="login-error">{approvalError}</div>}
+                  {approvalRequests.length > 0 && (
+                    <div className="approval-summary">
+                      <strong>{problemApprovals.length} בעיות פתוחות</strong>
+                      {closedApprovals.length > 0 && (
+                        <button type="button" onClick={() => setShowClosedApprovals((value) => !value)}>
+                          {showClosedApprovals ? 'הסתר סגורים' : `הצג גם סגורים (${closedApprovals.length})`}
+                        </button>
+                      )}
+                    </div>
+                  )}
                   {approvalRequests.length === 0 ? (
                     <p>אין כרגע בקשות שממתינות לאישור.</p>
                   ) : (
                     <div className="approval-list">
-                      {approvalRequests.map((request) => {
+                      {problemApprovals.length === 0 && !showClosedApprovals && (
+                        <p>אין בעיות פתוחות. אפשר ללחוץ על &quot;הצג גם סגורים&quot; כדי לראות היסטוריה.</p>
+                      )}
+                      {[...problemApprovals, ...(showClosedApprovals ? closedApprovals : [])].map((request) => {
                         const repairId = repairJobIdFromAction(request.action_key);
                         const linkedRepairJob = repairId ? repairJobs.find((job) => job.id === repairId) : null;
                         const linkedRepairLogs = linkedRepairJob ? parseRepairLogs(linkedRepairJob.logs) : [];
@@ -1842,6 +1888,7 @@ export default function Dashboard() {
                         const chatMessages = approvalChats[request.id] || [];
                         const chatImages = approvalChatImages[request.id] || [];
                         const canRunAutomatically = approvalCanRunAutomatically(request);
+                        const isOpen = Boolean(expandedApprovals[request.id]);
                         const visibleProgress = linkedRepairJob
                           ? { status: linkedRepairJob.status, logs: linkedRepairLogs, title: repairStatusLabel(linkedRepairJob.status), taskId: linkedRepairJob.id }
                           : progress
@@ -1856,15 +1903,27 @@ export default function Dashboard() {
                             : null;
                         const isRunning = approvalSaving === request.id || progress?.status === 'running' || linkedRepairJob?.status === 'running' || linkedRepairJob?.status === 'queued';
                         return (
-                          <article className={`approval-card ${request.severity}`} key={request.id}>
-                            <div>
-                              <strong>{request.title}</strong>
-                              <span>{request.description}</span>
-                              {request.recommended_action && <small>פעולה מומלצת: {request.recommended_action}</small>}
-                              <small>מקור: {request.source} | נפתח: {new Date(request.created_at).toLocaleString('he-IL')}</small>
-                            </div>
-                            <div className="approval-card-actions">
-                              <span className={`approval-status ${isRunning ? 'running' : request.status}`}>{isRunning ? 'בתהליך תיקון' : request.status === 'pending' ? 'ממתין לאישור' : request.status === 'approved' ? 'אושר' : request.status === 'rejected' ? 'נדחה' : 'בוצע'}</span>
+                          <article className={`approval-card compact ${request.severity}${isOpen ? ' open' : ''}`} key={request.id}>
+                            <button
+                              type="button"
+                              className="approval-row"
+                              aria-expanded={isOpen}
+                              onClick={() => setExpandedApprovals((current) => ({ ...current, [request.id]: !current[request.id] }))}
+                            >
+                              <span className="approval-row-main">
+                                <strong>{request.title}</strong>
+                                <small>{blockerText || request.description}</small>
+                              </span>
+                              <span className="approval-row-side">
+                                <span className={`approval-status ${isRunning ? 'running' : request.status}`}>{isRunning ? 'בתהליך תיקון' : request.status === 'pending' ? 'ממתין לאישור' : request.status === 'approved' ? 'אושר' : request.status === 'rejected' ? 'נדחה' : 'בוצע'}</span>
+                                <span className="approval-caret" aria-hidden="true">{isOpen ? '▲' : '▼'}</span>
+                              </span>
+                            </button>
+                            {isOpen && (
+                            <div className="approval-detail">
+                              <small className="approval-detail-meta">מקור: {request.source} | נפתח: {new Date(request.created_at).toLocaleString('he-IL')}</small>
+                              {request.recommended_action && <small className="approval-recommended">פעולה מומלצת: {request.recommended_action}</small>}
+                              <div className="approval-card-actions">
                               {request.status === 'pending' && (
                                 <>
                                   <button type="button" disabled={approvalSaving === request.id || !canRunAutomatically} onClick={() => decideApprovalRequest(request.id, 'approved')}>
@@ -1966,6 +2025,8 @@ export default function Dashboard() {
                                 </button>
                               </div>
                             </div>
+                            </div>
+                            )}
                           </article>
                         );
                       })}
@@ -2000,13 +2061,16 @@ export default function Dashboard() {
                               <span>{repairStatusLabel(job.status)}</span>
                             </div>
                             <p>{job.prompt}</p>
-                            <div className="repair-log">
-                              {logs.slice(0, 10).map((entry, index) => (
-                                <small className={entry.level} key={`${job.id}-${index}`}>
-                                  {new Date(entry.at).toLocaleString('he-IL')} · {entry.text}
-                                </small>
-                              ))}
-                            </div>
+                            <details className="repair-logs-details">
+                              <summary>הצג לוג ({logs.length})</summary>
+                              <div className="repair-log">
+                                {logs.slice(0, 20).map((entry, index) => (
+                                  <small className={entry.level} key={`${job.id}-${index}`}>
+                                    {new Date(entry.at).toLocaleString('he-IL')} · {entry.text}
+                                  </small>
+                                ))}
+                              </div>
+                            </details>
                           </article>
                         );
                       })}
@@ -2635,11 +2699,10 @@ export default function Dashboard() {
 
       <section className="bulk-row">
         <div className="pagination">
-          <button type="button">»</button>
-          <button type="button">‹</button>
-          <input readOnly value="1" />
-          <span>מתוך 1</span>
-          <strong>{filtered.length} פריטים</strong>
+          <button type="button" disabled={pageIndex === 0 || loading} onClick={() => changePage(pageIndex - 1)}>הקודם ›</button>
+          <span>עמוד {pageIndex + 1} מתוך {totalPages}</span>
+          <button type="button" disabled={pageIndex + 1 >= totalPages || loading} onClick={() => changePage(pageIndex + 1)}>‹ הבא</button>
+          <strong>{totalOrders || orders.length} פריטים</strong>
         </div>
 
         <div className="bulk-actions">
@@ -2686,17 +2749,19 @@ export default function Dashboard() {
           <tbody>
             {loading ? (
               <tr><td colSpan={9} className="empty-row">טוען הזמנות...</td></tr>
-            ) : orders.length > 0 && filtered.length === 0 ? (
+            ) : filtered.length === 0 ? (
               <tr>
                 <td colSpan={9} className="empty-row">
-                  יש {orders.length} הזמנות במערכת, אבל הסינון או החיפוש הנוכחי מסתיר אותן.
-                  <button type="button" className="empty-row-action" onClick={() => { setSearch(''); setFilterStatus('all'); }}>
-                    נקה סינון והצג הכל
-                  </button>
+                  {search.trim() || filterStatus !== 'all' ? (
+                    <>
+                      לא נמצאו הזמנות שמתאימות לחיפוש או לסינון.
+                      <button type="button" className="empty-row-action" onClick={() => { setSearch(''); setSearchField('all'); setFilterStatus('all'); }}>
+                        נקה סינון והצג הכל
+                      </button>
+                    </>
+                  ) : 'אין הזמנות להצגה'}
                 </td>
               </tr>
-            ) : filtered.length === 0 ? (
-              <tr><td colSpan={9} className="empty-row">אין הזמנות להצגה</td></tr>
             ) : (
               filtered.map((order) => {
                 const items = parseItems(order.items);
