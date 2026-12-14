@@ -80,6 +80,13 @@ export function isDashboardRequest(request: Request): boolean {
   return isActiveDashboardUser(readDashboardPayload(request));
 }
 
+export function isSystemManager(request: Request): boolean {
+  const payload = readDashboardPayload(request);
+  if (!payload || !isActiveDashboardUser(payload)) return false;
+  const role = String(payload.role || '').trim().toLowerCase();
+  return payload.username === 'admin' || ['admin', 'owner', 'super_admin', 'מנהל', 'בעלים'].includes(role);
+}
+
 export function genericServerError(error: unknown) {
   console.error(error);
   return NextResponse.json({ error: 'שגיאת שרת. נסה שוב מאוחר יותר.' }, { status: 500 });
