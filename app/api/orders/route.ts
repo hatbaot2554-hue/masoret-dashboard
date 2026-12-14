@@ -110,7 +110,7 @@ export async function GET(request: Request) {
     }
 
     if (account) {
-      if (!customerSession(request, account) && !isDashboardRequest(request)) return NextResponse.json({ error: 'נדרש אימות כניסה' }, { status: 401 });
+      if (!customerSession(request, account) && !isDashboardRequest(request) && !sharedSecretAllowed(request, 'DASHBOARD_ORDERS_API_SECRET', 'x-dashboard-orders-secret')) return NextResponse.json({ error: 'נדרש אימות כניסה' }, { status: 401 });
       if (!rateLimit(`account-orders:${clientIp(request)}:${account.toLowerCase()}`, 20, 10 * 60 * 1000)) {
         return NextResponse.json({ error: 'יותר מדי בקשות. נסה שוב בעוד כמה דקות.' }, { status: 429 })
       }
