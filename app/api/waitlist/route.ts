@@ -2,9 +2,6 @@ import { NextResponse } from 'next/server';
 import { createDbPool } from '../../lib/db';
 import { sharedSecretAllowed, genericServerError, rateLimit, clientIp } from '../../lib/security';
 const pool = createDbPool();
-async function ensureTable() {
-  // Table is created by migrations (004_waitlist.sql).
-}
 export async function GET(request: Request) {
   if (!sharedSecretAllowed(request, 'DASHBOARD_ORDERS_API_SECRET', 'x-dashboard-orders-secret')) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   try {
