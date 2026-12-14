@@ -100,15 +100,6 @@ function buildSimulationPayload(row: OrderRow, items: OrderItem[]) {
   };
 }
 
-async function ensureColumns() {
-  await pool.query(`
-    ALTER TABLE orders
-    ADD COLUMN IF NOT EXISTS source_submit_payload JSONB,
-    ADD COLUMN IF NOT EXISTS last_source_simulation_at TIMESTAMPTZ,
-    ADD COLUMN IF NOT EXISTS admin_notes JSONB DEFAULT '[]'::jsonb
-  `);
-}
-
 async function simulateOne(row: OrderRow) {
   const items = parseItems(row.items);
   const missing = validateOrder(row, items);
@@ -142,7 +133,6 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'לא מורשה' }, { status: 401 });
     }
 
-    await ensureColumns();
     const body = await request.json().catch(() => ({})) as { id?: string };
     const params: string[] = [];
     let query = `SELECT * FROM orders WHERE status = 'ai_ready_for_source_submit' ORDER BY created_at ASC LIMIT 10`;
