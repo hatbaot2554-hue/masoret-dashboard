@@ -370,62 +370,51 @@ async function databaseChecks(): Promise<HealthCheck[]> {
 
 async function catalogChecks(): Promise<HealthCheck[]> {
   try {
-    const response = await timedFetch(PRODUCTS_CATALOG_URL, {}, 12000);
-    if (!response.ok) {
-      return [
-        check(
-          "PRODUCT_CATALOG_SOURCE",
-          "קטלוג מוצרים מסונכרן",
-          "סנכרון מוצרים",
-          "warning",
-          `קובץ המוצרים החזיר ${response.status}.`,
-          "ייתכן שמוצרים חדשים או קטגוריות חדשות לא יתעדכנו באתר.",
-          "בדוק את GitHub Actions של סריקת המוצרים."
-        ),
-      ];
-    }
-
-    const data = await response.json().catch(() => null);
-    const products = Array.isArray(data) ? data : [];
-    const categories = new Set<string>();
-    const withVariations = products.filter((product) => Array.isArray(product?.variations) && product.variations.length > 0).length;
-    for (const product of products) {
-      const categoryValues = [product?.category, product?.category_name, product?.main_category, ...(Array.isArray(product?.categories) ? product.categories : [])];
-      for (const value of categoryValues) {
-        if (typeof value === "string" && value.trim()) categories.add(value.trim());
-      }
-    }
-
+    const result = await pool.query(
+      "SELECT COUNT(*)::int AS total, MAX(synced_at) AS last_sync, " +
+        "COUNT(DISTINCT COALESCE(parent_category, category))::int AS categories, " +
+        "COUNT(*) FILTER (WHERE jsonb_array_length(COALESCE(data->'variations', '[]'::jsonb)) > 0)::int AS with_variations " +
+        "FROM products"
+    );
+    const row = result.rows[0] || {};
+    const total = Number(row.total || 0);
+    const categories = Number(row.categories || 0);
+    const withVariations = Number(row.with_variations || 0);
+    const lastSync = row.last_sync ? new Date(row.last_sync).getTime() : 0;
+    const ageHours = lastSync ? Math.round((Date.now() - lastSync) / 3600000) : null;
+    const fresh = ageHours !== null && ageHours <= 36;
     return [
       check(
-        "PRODUCT_CATALOG_SOURCE",
-        "קטלוג מוצרים מסונכרן",
+        "PRODUCTS_DATABASE",
+        "קטלוג מוצרים במסד הנתונים",
         "סנכרון מוצרים",
-        products.length > 0 ? "ok" : "warning",
-        `נמצאו ${products.length} מוצרים בקובץ הסנכרון ו-${categories.size} קטגוריות מזוהות.`,
-        "זה המקור שממנו האתר מציג מוצרים וקטגוריות אחרי סנכרון.",
-        products.length > 0 ? undefined : "הרץ מחדש את סריקת המוצרים ב-GitHub Actions."
+        total > 0 ? (fresh ? "ok" : "warning") : "error",
+        ageHours === null
+          ? "טבלת המוצרים ריקה."
+          : `${total} מוצרים ו-${categories} קטגוריות. עדכון אחרון לפני ${ageHours} שעות.`,
+        "האתר מציג מוצרים מהמסד הזה.",
+        total > 0 && fresh ? undefined : "הרץ את workflow 'Run database setup' ב-masoret-automation."
       ),
       check(
         "PRODUCT_VARIATIONS",
         "וריאציות מוצר",
         "סנכרון מוצרים",
         withVariations > 0 ? "ok" : "warning",
-        `נמצאו ${withVariations} מוצרים עם וריאציות בקובץ הסנכרון.`,
+        `נמצאו ${withVariations} מוצרים עם וריאציות במסד.`,
         "אם וריאציות לא מסתנכרנות, אפשרויות כמו צבע/צבע ספרון לא יופיעו באתר.",
         withVariations > 0 ? undefined : "בדוק שהסורק אוסף attributes ו-variations מהאתר המקורי."
       ),
     ];
-  } catch (error) {
+  } catch (databaseError) {
     return [
       check(
-        "PRODUCT_CATALOG_SOURCE",
-        "קטלוג מוצרים מסונכרן",
+        "PRODUCTS_DATABASE",
+        "קטלוג המוצרים במסד הנתונים",
         "סנכרון מוצרים",
         "warning",
-        error instanceof Error ? error.message : "לא ניתן לקרוא את קובץ המוצרים.",
-        "לא ניתן לדעת אם האתר כפיל עדכני של המקור.",
-        "בדוק GitHub Actions וקובץ products.json."
+        databaseError instanceof Error ? databaseError.message : "לא ניתן לקרוא את טבלת המוצרים.",
+        "האתר עובד כרגע מקובץ הגיבוי.",
+        "הרץ את workflow 'Run database setup' ב-masoret-automation."
       ),
     ];
   }
