@@ -979,19 +979,18 @@ export default function Dashboard() {
   }, [authed]);
 
   // החיפוש והסינון נשלחים לשרת אחרי הקלדה קצרה. הדפדפן לא מחזיק את כל ההזמנות.
-  const filtersReady = useRef(false);
+  const filterSignature = `${search}|${searchField}|${filterStatus}`;
+  const lastFilterSignature = useRef(filterSignature);
   useEffect(() => {
     if (!authed) return;
-    if (!filtersReady.current) {
-      filtersReady.current = true;
-      return;
-    }
+    if (lastFilterSignature.current === filterSignature) return;
+    lastFilterSignature.current = filterSignature;
     const timer = window.setTimeout(() => {
       setPageIndex(0);
       loadOrders(0);
     }, 350);
     return () => window.clearTimeout(timer);
-  }, [search, searchField, filterStatus]);
+  }, [filterSignature, authed]);
 
   const normalizedRole = (currentUser?.role || '').trim().toLowerCase();
   const canManageSystem =
