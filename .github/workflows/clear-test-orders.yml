@@ -17,7 +17,7 @@ jobs:
         env:
           SECRET: ${{ secrets.AUTOMATION_API_SECRET }}
         run: |
-          ids="dc865b8f-85f0-4cd5-825a-f75362fc5f6f 2f48946f-3195-4334-9ba7-4708c9725ccf 5a64ae88-fd76-4b3e-8eb2-8e81b9516df7 1f5a94ec-58fb-4f74-b20b-6af091512bbf 1a03dbda-f777-44b7-bd61-7fbe04cf9f4b"
+          ids="94bb8ed7-c097-411b-9c7f-b140e4486e66 390393b1-5772-42c0-9f0b-478496930b76"
           echo "[" > clear-test-orders-result.json
           first=1
           for id in $ids; do
