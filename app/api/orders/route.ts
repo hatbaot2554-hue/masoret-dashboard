@@ -4,8 +4,8 @@ import { sharedRateLimit } from '../../lib/sharedRateLimit';
 import { customerSession } from '../../lib/customerSession';
 import { createDbPool } from '../../lib/db';
 import { clientIp, genericServerError, isDashboardRequest, rateLimit, sharedSecretAllowed } from '../../lib/security';
-import { ensureCouponsTable, findValidCoupon, redeemCoupon } from '../../lib/coupons';
-import { ensureOrderEmailColumns, sendExternalOrderReadyEmail } from '../../lib/orderEmails';
+import { findValidCoupon, redeemCoupon } from '../../lib/coupons';
+import { sendExternalOrderReadyEmail } from '../../lib/orderEmails';
 
 const pool = createDbPool();
 
@@ -63,82 +63,6 @@ function publicOrder(row: Record<string, unknown>) {
   };
 }
 
-async function createOrdersSchema() {
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS orders (
-      id SERIAL PRIMARY KEY,
-      customer_name TEXT,
-      customer_phone TEXT,
-      customer_email TEXT,
-      customer_address TEXT,
-      items JSONB DEFAULT '[]'::jsonb,
-      total_price NUMERIC DEFAULT 0,
-      cost_price NUMERIC DEFAULT 0,
-      profit NUMERIC DEFAULT 0,
-      payment_method TEXT DEFAULT 'pending',
-      notes TEXT,
-      source TEXT DEFAULT 'direct',
-      utm_source TEXT,
-      auto_submitted BOOLEAN DEFAULT FALSE,
-      checkout_url TEXT,
-      external_order_id TEXT,
-      external_order_email_sent_at TIMESTAMPTZ,
-      status TEXT DEFAULT 'pending',
-      coupon_code TEXT,
-      coupon_discount NUMERIC DEFAULT 0,
-      admin_notes JSONB DEFAULT '[]'::jsonb,
-      created_at TIMESTAMPTZ DEFAULT NOW()
-    )
-  `)
-  await pool.query(`
-    ALTER TABLE orders
-    ADD COLUMN IF NOT EXISTS customer_name TEXT,
-    ADD COLUMN IF NOT EXISTS customer_phone TEXT,
-    ADD COLUMN IF NOT EXISTS customer_email TEXT,
-    ADD COLUMN IF NOT EXISTS customer_address TEXT,
-    ADD COLUMN IF NOT EXISTS items JSONB DEFAULT '[]'::jsonb,
-    ADD COLUMN IF NOT EXISTS total_price NUMERIC DEFAULT 0,
-    ADD COLUMN IF NOT EXISTS cost_price NUMERIC DEFAULT 0,
-    ADD COLUMN IF NOT EXISTS profit NUMERIC DEFAULT 0,
-    ADD COLUMN IF NOT EXISTS payment_method TEXT DEFAULT 'pending',
-    ADD COLUMN IF NOT EXISTS notes TEXT,
-    ADD COLUMN IF NOT EXISTS source TEXT DEFAULT 'direct',
-    ADD COLUMN IF NOT EXISTS utm_source TEXT,
-    ADD COLUMN IF NOT EXISTS auto_submitted BOOLEAN DEFAULT FALSE,
-    ADD COLUMN IF NOT EXISTS checkout_url TEXT,
-    ADD COLUMN IF NOT EXISTS external_order_id TEXT,
-    ADD COLUMN IF NOT EXISTS external_order_email_sent_at TIMESTAMPTZ,
-    ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'pending',
-    ADD COLUMN IF NOT EXISTS coupon_code TEXT,
-    ADD COLUMN IF NOT EXISTS coupon_discount NUMERIC DEFAULT 0,
-    ADD COLUMN IF NOT EXISTS admin_notes JSONB DEFAULT '[]'::jsonb,
-    ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT NOW()
-  `)
-  await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS idempotency_key TEXT, ADD COLUMN IF NOT EXISTS request_hash TEXT`)
-  await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS order_number INTEGER`)
-  await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ`)
-  await pool.query(`CREATE TABLE IF NOT EXISTS order_number_counter (id INTEGER PRIMARY KEY, last_number INTEGER NOT NULL DEFAULT 9999)`)
-  await pool.query(`INSERT INTO order_number_counter (id, last_number) VALUES (1, 9999) ON CONFLICT (id) DO NOTHING`)
-  await pool.query(`UPDATE order_number_counter SET last_number = GREATEST(last_number, COALESCE((SELECT MAX(order_number) FROM orders), 9999)) WHERE id = 1`)
-  await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS orders_order_number_unique ON orders(order_number)`)
-  await pool.query(`CREATE INDEX IF NOT EXISTS orders_created_at_idx ON orders(created_at DESC)`)
-  await pool.query(`CREATE INDEX IF NOT EXISTS orders_status_idx ON orders(status)`)
-  await pool.query(`CREATE INDEX IF NOT EXISTS orders_deleted_at_idx ON orders(deleted_at)`)
-  await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS orders_idempotency_key_unique ON orders(idempotency_key)`)
-}
-
-let ordersSchemaReady: Promise<void> | null = null;
-
-// בודקים את הסכימה פעם אחת לתהליך, ולא בכל בקשה.
-async function ensureOrdersTable() {
-  if (!ordersSchemaReady) {
-    ordersSchemaReady = createOrdersSchema().catch((error) => {
-      ordersSchemaReady = null;
-      throw error;
-    })
-  }
-  await ordersSchemaReady
-}
 
 export async function GET(request: Request) {
   try {
@@ -313,10 +237,7 @@ export async function POST(request: Request) {
     if (![Number(total_price), Number(cost_price || 0), shippingPrice].every(value => Number.isFinite(value) && value >= 0)) {
       return NextResponse.json({ error: 'סכומי ההזמנה אינם תקינים' }, { status: 400 })
     }
-    await ensureOrdersTable()
-
     const couponCode = body.coupon?.code ? String(body.coupon.code).trim().toUpperCase() : ''
-    if (couponCode) await ensureCouponsTable(pool)
     const client = await pool.connect()
     try {
     await client.query('BEGIN')
@@ -411,8 +332,6 @@ export async function PATCH(request: Request) {
     const updates: string[] = []
     const values: (string | boolean)[] = []
 
-    await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS admin_notes JSONB DEFAULT '[]'::jsonb`).catch(() => {})
-    await ensureOrderEmailColumns(pool).catch(() => {})
 
     if (auto_submitted !== undefined) {
       values.push(auto_submitted)
