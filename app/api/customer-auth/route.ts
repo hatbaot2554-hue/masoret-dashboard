@@ -10,12 +10,7 @@ function digitsOnly(value: unknown): string {
   return String(value || '').replace(/\D/g, '');
 }
 
-async function ensurePhoneLookupColumns() {
-  await pool.query('ALTER TABLE orders ADD COLUMN IF NOT EXISTS order_number INTEGER');
-}
-
 async function phoneOwnsOrder(phone: string, order: string): Promise<boolean> {
-  await ensurePhoneLookupColumns();
   const cleanOrder = String(order || '').trim().replace(/\s/g, '');
   if (!cleanOrder) return false;
   const result = await pool.query(
@@ -56,7 +51,6 @@ export async function POST(request: Request) {
     const email = raw.toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return NextResponse.json({ error: 'יש להזין מייל או מספר טלפון תקין' }, { status: 400 });
     if (!await sharedRateLimit(`customer-auth:${clientIp(request)}`, 60, 600000) || !await sharedRateLimit(`customer-auth-email:${email}`, 10, 600000)) return NextResponse.json({ error: 'נסה שוב מאוחר יותר' }, { status: 429 });
-    await pool.query('CREATE TABLE IF NOT EXISTS customer_login_codes (email TEXT PRIMARY KEY, digest TEXT NOT NULL, expires TIMESTAMPTZ NOT NULL, attempts INTEGER NOT NULL DEFAULT 0)');
     if (!code) {
       const otp = String(crypto.randomInt(100000, 1000000));
       const digest = signDashboardPayload(`otp:${email}:${otp}`);
