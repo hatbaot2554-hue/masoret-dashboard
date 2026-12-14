@@ -29,15 +29,6 @@ function parseAdminNotes(value: unknown): unknown[] {
   return [];
 }
 
-async function ensureColumns() {
-  await pool.query(`
-    ALTER TABLE orders
-    ADD COLUMN IF NOT EXISTS source_status TEXT,
-    ADD COLUMN IF NOT EXISTS last_status_sync_at TIMESTAMPTZ,
-    ADD COLUMN IF NOT EXISTS admin_notes JSONB DEFAULT '[]'::jsonb
-  `);
-}
-
 async function syncOrder(row: OrderRow, explicitSourceStatus?: string | null) {
   const sourceStatus = explicitSourceStatus ?? row.source_status ?? null;
   const nextStatus = nextLocalOrderStatus({
@@ -75,7 +66,6 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'לא מורשה' }, { status: 401 });
     }
 
-    await ensureColumns();
     const body = await request.json().catch(() => ({})) as { id?: string; source_status?: string };
 
     if (body.id) {
