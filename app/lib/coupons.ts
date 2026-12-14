@@ -29,62 +29,13 @@ export function generateCouponCode() {
   return code;
 }
 
-let couponsSchema: Promise<void> | null = null;
-
-async function createCouponsSchema(pool: CouponDatabase) {
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS coupons (
-      id BIGSERIAL PRIMARY KEY,
-      code TEXT UNIQUE,
-      owner_name TEXT,
-      owner_email TEXT,
-      owner_phone TEXT,
-      benefit_type TEXT NOT NULL DEFAULT 'percent',
-      benefit_value NUMERIC NOT NULL DEFAULT 0,
-      remaining_value NUMERIC,
-      usage_limit INTEGER NOT NULL DEFAULT 1,
-      used_count INTEGER NOT NULL DEFAULT 0,
-      status TEXT NOT NULL DEFAULT 'active',
-      source_order_id TEXT,
-      note TEXT,
-      expires_at TIMESTAMPTZ,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      used_at TIMESTAMPTZ
-    )
-  `);
-  await pool.query(`
-    ALTER TABLE coupons
-    ADD COLUMN IF NOT EXISTS owner_name TEXT,
-    ADD COLUMN IF NOT EXISTS owner_email TEXT,
-    ADD COLUMN IF NOT EXISTS owner_phone TEXT,
-    ADD COLUMN IF NOT EXISTS benefit_type TEXT NOT NULL DEFAULT 'percent',
-    ADD COLUMN IF NOT EXISTS benefit_value NUMERIC NOT NULL DEFAULT 0,
-    ADD COLUMN IF NOT EXISTS remaining_value NUMERIC,
-    ADD COLUMN IF NOT EXISTS usage_limit INTEGER NOT NULL DEFAULT 1,
-    ADD COLUMN IF NOT EXISTS used_count INTEGER NOT NULL DEFAULT 0,
-    ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'active',
-    ADD COLUMN IF NOT EXISTS source_order_id TEXT,
-    ADD COLUMN IF NOT EXISTS note TEXT,
-    ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ,
-    ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    ADD COLUMN IF NOT EXISTS used_at TIMESTAMPTZ
-  `);
-}
-
-// בודקים את הטבלה פעם אחת לתהליך, ולא בכל קריאה של קופון.
-export async function ensureCouponsTable(pool: CouponDatabase) {
-  if (!couponsSchema) {
-    couponsSchema = createCouponsSchema(pool).catch((error) => {
-      couponsSchema = null;
-      throw error;
-    });
-  }
-  await couponsSchema;
+// הסכימה מנוהלת על ידי מיגרציות (dash/db/migrations). אין יצירת טבלה בזמן ריצה.
+export async function ensureCouponsTable() {
+  return;
 }
 
 export async function findValidCoupon(pool: CouponDatabase, input: CouponValidationInput, options: { lock?: boolean; schemaReady?: boolean } = {}) {
-  if (!options.schemaReady) await ensureCouponsTable(pool);
+  if (!options.schemaReady) await ensureCouponsTable();
   const code = normalizeCode(input.code);
   const email = normalizeEmail(input.email);
   const phone = normalizePhone(input.phone);
@@ -153,7 +104,7 @@ export async function findValidCoupon(pool: CouponDatabase, input: CouponValidat
 }
 
 export async function redeemCoupon(pool: CouponDatabase, couponId: number, discount: number, schemaReady = false) {
-  if (!schemaReady) await ensureCouponsTable(pool);
+  if (!schemaReady) await ensureCouponsTable();
   const result = await pool.query(
     `
       UPDATE coupons
