@@ -1,5 +1,5 @@
 import { Pool } from "pg";
-import { sendSystemEmail } from "./email";
+import { sendCustomerEmail } from "./email";
 
 type OrderEmailRow = {
   id: string | number;
@@ -20,11 +20,23 @@ function escapeHtml(value: unknown): string {
     .replace(/"/g, "&quot;");
 }
 
+let columnsReady: Promise<void> | null = null;
+
 export async function ensureOrderEmailColumns(pool: Pool) {
-  await pool.query(`
-    ALTER TABLE orders
-    ADD COLUMN IF NOT EXISTS external_order_email_sent_at TIMESTAMPTZ
-  `);
+  // בודקים את העמודות פעם אחת לתהליך, לא בכל בקשת מייל.
+  if (!columnsReady) {
+    columnsReady = pool
+      .query(`
+        ALTER TABLE orders
+        ADD COLUMN IF NOT EXISTS external_order_email_sent_at TIMESTAMPTZ
+      `)
+      .then(() => undefined)
+      .catch((error) => {
+        columnsReady = null;
+        throw error;
+      });
+  }
+  await columnsReady;
 }
 
 export async function sendExternalOrderReadyEmail(pool: Pool, order: OrderEmailRow) {
@@ -70,7 +82,7 @@ export async function sendExternalOrderReadyEmail(pool: Pool, order: OrderEmailR
     </div>
   `;
 
-  const result = await sendSystemEmail([email], `מספר ההזמנה שלך - ${externalOrderId}`, html);
+  const result = await sendCustomerEmail([email], `מספר ההזמנה שלך - ${externalOrderId}`, html);
   if (!result.success) return { sent: false, reason: result.error || "email_failed" };
 
   await pool.query(
