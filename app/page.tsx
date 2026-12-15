@@ -529,7 +529,7 @@ function approvalDiagnosisLogs(request: ApprovalRequest, status: ApprovalProgres
   } else {
     logs.unshift({
       at: new Date(now).toISOString(),
-      level: status === 'completed' ? 'success' : 'info',
+      level: status === 'completed' ? 'success' : status === 'failed' ? 'error' : 'info',
       text: extra || 'הפעולה האוטומטית הופעלה לפי סוג האישור ותוצאותיה נרשמות כאן.',
     });
   }
